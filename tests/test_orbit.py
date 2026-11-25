@@ -1832,3 +1832,91 @@ def test_quota_burn_rate_classification_and_forecasting(tmp_path: Path) -> None:
     assert "QUOTA BURN-RATE ALERT" in msg
     assert "Room A" in msg
 
+
+
+def test_cache_retains_quota_on_transient_error(tmp_path: Path) -> None:
+    """A transient error keeps the previously cached valid quota reading."""
+    cache = OrbitCache(tmp_path / "modems.json")
+    target = OrbitModem(1, "860000000000001", "081200000001", "Room 1", "SSID-1")
+    cache.save([
+        OrbitModemStatus(
+            target=target,
+            total_remaining_gb=42.0,
+            total_quota_gb=50.0,
+            packages=[
+                OrbitPackage(
+                    name="Internet",
+                    remaining_gb=42.0,
+                    total_gb=50.0,
+                    expiry_str="08 Oct 2026",
+                    days_left=7,
+                ),
+            ],
+            earliest_expiry_str="08 Oct 2026",
+            earliest_days_left=7,
+            last_scraped_at="2026-10-01 10:00:00",
+        )
+    ])
+    service = OrbitService()
+    service._save_cache_merging_errors(cache, [
+        OrbitModemStatus(
+            target=target,
+            total_remaining_gb=0.0,
+            total_quota_gb=0.0,
+            packages=[],
+            earliest_expiry_str=None,
+            earliest_days_left=None,
+            last_scraped_at="2026-10-08 10:00:00",
+            error="TimeoutException at https://...: timed out",
+        )
+    ])
+    loaded = cache.load()
+    assert loaded is not None
+    assert len(loaded) == 1
+    assert loaded[0].total_remaining_gb == 42.0
+    assert loaded[0].total_quota_gb == 50.0
+    assert len(loaded[0].packages) == 1
+    assert loaded[0].earliest_expiry_str == "08 Oct 2026"
+    assert loaded[0].earliest_days_left == 7
+
+
+def test_orbit_scraper_calls_delete_all_cookies() -> None:
+    """_scrape_with_driver clears cookies before loading the portal URL."""
+    ref_now = datetime(2026, 10, 1, tzinfo=UTC)
+    scraper = OrbitScraper(timeout_seconds=1)
+    modem = OrbitModem(2, "860000000000002", "081200000002", "Room B", "Orbit-B")
+    mock_driver = MagicMock()
+    scraper._scrape_with_driver(mock_driver, modem, ref_now)
+    mock_driver.delete_all_cookies.assert_called()
+
+
+def test_orbit_scraper_fast_fail_data_not_found() -> None:
+    """Fast-fail aborts when the portal reports the modem/IMEI is not found."""
+    ref_now = datetime(2026, 10, 1, tzinfo=UTC)
+    scraper = OrbitScraper(timeout_seconds=1)
+    modem = OrbitModem(2, "860000000000002", "081200000002", "Room B", "Orbit-B")
+    mock_driver = MagicMock()
+    phone_input = MagicMock()
+    imei_input = MagicMock()
+    lanjut_btn = MagicMock()
+    lanjut_btn.text = "Lanjutkan"
+    body = MagicMock()
+    body.text = "Data Modem Tidak Ditemukan"
+    def mock_find_element(by: str, value: str) -> Any:
+        if by == "tag name" and value == "body":
+            return body
+        if by == "tag name" and value == "input":
+            return phone_input
+        raise RuntimeError("not found")
+    def mock_find_elements(by: str, value: str) -> list[Any]:
+        if by == "tag name" and value == "input":
+            return [phone_input, imei_input]
+        if by == "tag name" and value == "button":
+            return [lanjut_btn]
+        return []
+    mock_driver.find_element.side_effect = mock_find_element
+    mock_driver.find_elements.side_effect = mock_find_elements
+    mock_driver.page_source = ""
+    status = scraper.scrape_modem(modem, driver=mock_driver, now=ref_now)
+    assert status.error is not None
+    assert "DATA_NOT_FOUND" in status.error

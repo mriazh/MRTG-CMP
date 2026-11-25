@@ -6,6 +6,7 @@ the no-auth MyOrbit portal: https://www.myorbit.id/informasi-modem-input.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -581,6 +582,9 @@ class OrbitScraper:
         """Perform the multi-step browser automation on MyOrbit."""
         now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
         try:
+            # Clear cookies to avoid cross-modem session/cookie bleeding.
+            with contextlib.suppress(Exception):
+                driver.delete_all_cookies()
             # Step 1: Navigate to input page
             driver.get(self.portal_url)
 
@@ -611,9 +615,31 @@ class OrbitScraper:
                     break
 
             # Step 3: Wait for landing & click "Cek Kuota" via JS
-            cek_btn = wait.until(
-                ec.presence_of_element_located((By.XPATH, "//*[contains(text(), 'Cek Kuota')]"))
-            )
+            # Fast-fail: if the portal reports the modem/IMEI is not found,
+            # abort immediately instead of waiting the full timeout.
+            def _wait_for_cek_or_error(d: Any) -> Any:
+                body = ""
+                try:
+                    body = getattr(d.find_element(By.TAG_NAME, "body"), "text", "") or ""
+                except Exception:
+                    body = ""
+                page_source = getattr(d, "page_source", "") or ""
+                combined = f"{body}\n{page_source}"
+                if (
+                    "Data Modem Tidak Ditemukan" in combined
+                    or "Nomor Modem atau IMEI yang sesuai" in combined
+                ):
+                    raise LookupError(
+                        "DATA_NOT_FOUND: Nomor Modem atau IMEI tidak cocok di MyOrbit"
+                    )
+                try:
+                    return d.find_element(
+                        By.XPATH, "//*[contains(text(), 'Cek Kuota')]"
+                    )
+                except Exception:
+                    return False
+
+            cek_btn = wait.until(_wait_for_cek_or_error)
             driver.execute_script("arguments[0].click();", cek_btn)
 
             # Step 4: Wait for URL and AJAX quota data to render

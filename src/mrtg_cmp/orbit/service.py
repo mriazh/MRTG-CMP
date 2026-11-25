@@ -196,10 +196,22 @@ class OrbitService:
                 and prior is not None
                 and (prior.total_quota_gb > 0.0 or prior.total_remaining_gb > 0.0)
             )
+            # Transient error (e.g. TimeoutException): keep the last known
+            # valid quota reading instead of clobbering it with zeros.
+            error_with_prior_quota = (
+                st.error is not None
+                and prior is not None
+                and (
+                    prior.total_quota_gb > 0.0
+                    or prior.total_remaining_gb > 0.0
+                    or len(prior.packages) > 0
+                )
+            )
             keep_existing = (
                 st.error == "IMEI_PENDING"
                 or failed_driver
                 or empty_over_valid
+                or error_with_prior_quota
             )
             if keep_existing and prior is not None:
                 # Refresh the target reference but keep cached quota data.
