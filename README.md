@@ -246,7 +246,7 @@ dashboard as the live MikroTik telemetry.
 - **Regional filters**: All (18), CGK Area (7), Surabaya (2), Makassar (4),
   Denpasar (2), Balikpapan (1), Sentul VPN (2).
 - **Branch cards**: branch name, target ID, physical address, relative update badge
-  (`Updated 3m ago`), and status indicator (`Sync` / `Stale` / `Down`).
+  (`Updated 3m ago`), and status indicator (`Up` / `Stale` / `Down`).
 - **Click to zoom**: full-resolution modal with metadata and a PNG download button.
 - **Auto-refresh**: the Netcare grid reloads from server cache every 300s with a visible
   countdown and a manual "Refresh All" button. MikroTik live polling stays at 30 seconds.

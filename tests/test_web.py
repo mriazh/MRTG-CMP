@@ -2980,10 +2980,10 @@ def test_netcare_markers_scroll_to_their_card() -> None:
 
 
 
-def test_dashboard_renders_sync_stale_down_badges(
+def test_dashboard_renders_up_stale_down_badges(
     client_with_db: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Synthetic manifest statuses reach the HTML as Sync / Stale / Down."""
+    """Synthetic manifest statuses reach the HTML as Up / Stale / Down."""
     from mrtg_cmp.netcare.scraper import NetcareCache
     from mrtg_cmp.netcare.targets import DEFAULT_TARGETS
 
@@ -3005,7 +3005,8 @@ def test_dashboard_renders_sync_stale_down_badges(
     assert "Fresh</span>" not in resp.text
     # Card badges carry the display word, the raw value stays in data-status.
     assert "data-status=\"ok\"" in resp.text
-    assert "Sync" in resp.text
+    assert "Sync" not in resp.text
+    assert re.search(r'status-dot up"></span>\s*Up', resp.text)
     assert re.search(r'data-status="pending"', resp.text)
 
 

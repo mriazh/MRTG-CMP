@@ -1390,7 +1390,7 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
                               title="{{ card.service_label }} &mdash; {{ card.service_description }}">{{ card.service_label }}</span>
                         <span class="status-badge" style="font-size: 0.7rem;">
                             <span class="status-dot {% if card.status == 'ok' %}up{% elif card.status in ('stale', 'pending') %}reset{% else %}down{% endif %}"></span>
-                            {% if card.status == 'ok' %}Sync{% elif card.status in ('stale', 'pending') %}Stale{% else %}Down{% endif %}
+                            {% if card.status == 'ok' %}Up{% elif card.status in ('stale', 'pending') %}Stale{% else %}Down{% endif %}
                         </span>
                     </span>
                 </div>
@@ -1784,7 +1784,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Operator-facing wording for a raw Netcare status. The raw value stays on
     // the card's data-status, which the filters and the sort keep reading.
     function netcareStatusLabel(status) {
-        if (status === 'ok') return 'Sync';
+        if (status === 'ok') return 'Up';
         if (status === 'stale' || status === 'pending') return 'Stale';
         return 'Down';
     }
