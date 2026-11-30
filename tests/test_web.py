@@ -2977,3 +2977,64 @@ def test_netcare_markers_scroll_to_their_card() -> None:
     assert marker["card_selector"] == '.netcare-card[data-target="TLKM-BRANCH-01"]'
     assert marker["identifier_label"] == "SID"
     assert marker["identifier"] == "TLKM-BRANCH-01"
+
+
+
+def test_dashboard_renders_sync_stale_down_badges(
+    client_with_db: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Synthetic manifest statuses reach the HTML as Sync / Stale / Down."""
+    from mrtg_cmp.netcare.scraper import NetcareCache
+    from mrtg_cmp.netcare.targets import DEFAULT_TARGETS
+
+    cache_dir = tmp_path / "netcare"
+    cache = NetcareCache(cache_dir)
+    for index, target in enumerate(DEFAULT_TARGETS):
+        raw = ("ok", "stale", "pending", "error", "no_graph")[index % 5]
+        cache._update(  # type: ignore[attr-defined]
+            target.target, status=raw, last_scraped_at="2026-11-30T00:00:00+00:00"
+        )
+    monkeypatch.setattr(settings, "netcare_cache_dir", cache_dir)
+
+    login_resp = client_with_db.post("/login", data={"username": "admin", "password": "admin123"})
+    resp = client_with_db.get("/", cookies=login_resp.cookies)
+
+    assert resp.status_code == 200
+    # Summary strip: Up / Stale / Down only.
+    assert "Up</span>" in resp.text
+    assert "Fresh</span>" not in resp.text
+    # Card badges carry the display word, the raw value stays in data-status.
+    assert "data-status=\"ok\"" in resp.text
+    assert "Sync" in resp.text
+    assert re.search(r'data-status="pending"', resp.text)
+
+
+def test_netcare_refresh_relabels_badges_and_modal() -> None:
+    """A poll flips statuses, so the badge text and modal must follow the raw value."""
+
+    script = _dashboard_template()
+
+    assert "function netcareStatusLabel(status)" in script
+    render = re.search(r"function renderNetcare\(data\) \{(.*?)\n        \}", script, re.DOTALL)
+    assert render, "the Netcare renderer no longer matches the expected structure"
+    assert "netcareStatusLabel(entry.status)" in render.group(1)
+    assert "card.dataset.status = entry.status;" in render.group(1)
+    modal = re.search(r"function openNetcareModal\(card\) \{(.*?)\n        \}", script, re.DOTALL)
+    assert modal, "the modal opener no longer matches the expected structure"
+    assert "netcareStatusLabel(card.dataset.status)" in modal.group(1)
+
+
+def test_summary_strip_reads_up_stale_down(client_with_db: TestClient) -> None:
+    """The strip keeps its fresh/stale/down keys; only the rendered wording changed."""
+
+    login_resp = client_with_db.post("/login", data={"username": "admin", "password": "admin123"})
+    page = client_with_db.get("/", cookies=login_resp.cookies)
+
+    assert page.status_code == 200
+    summary = re.search(r'<div class="noc-summary-strip".*?</div>', page.text, re.DOTALL)
+    assert summary, "the NOC summary strip is missing"
+    assert "{{" not in summary.group(0)
+    assert "Up</span>" in summary.group(0)
+    assert "Stale</span>" in summary.group(0)
+    assert "Down</span>" in summary.group(0)
+    assert "Fresh" not in summary.group(0)

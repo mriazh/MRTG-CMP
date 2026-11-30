@@ -13,7 +13,7 @@ Production runs as four systemd daemons: `mrtg-cmp-web` (FastAPI modular router)
 - **TelkomCare Scraper**: headless-Chrome capture of 18 branch MRTG graphs with Gemini CAPTCHA failover, TOTP auto-login, and a parallel worker pool.
 - **Telkomsel Orbit Scraper**: 12-modem quota monitoring with earliest expiry tracking and predictive WhatsApp alerts.
 - **Interactive Leaflet map**: CartoDB Dark Matter map plotting 31 targets (18 Netcare branch links, 12 Orbit modems, and the MikroTik router) using a clean binary health palette: Up / Active (green) vs Down / Error (red).
-- **NOC Summary Strip**: Fresh/Stale/Down counters for the 18 Netcare links, updated on each scrape round.
+- **NOC Summary Strip**: Up/Stale/Down counters for the 18 Netcare links, updated on each scrape round.
 - **Hardened Auth**: SHA-256 session-token hashing, session revocation on logout and password change, admin/viewer RBAC, and open-redirect validation.
 - **Zero External Database**: embedded SQLite (WAL) — portable across Windows 11 and Debian 13.
 
@@ -246,11 +246,11 @@ dashboard as the live MikroTik telemetry.
 - **Regional filters**: All (18), CGK Area (7), Surabaya (2), Makassar (4),
   Denpasar (2), Balikpapan (1), Sentul VPN (2).
 - **Branch cards**: branch name, target ID, physical address, relative update badge
-  (`Updated 3m ago`), and status indicator.
+  (`Updated 3m ago`), and status indicator (`Sync` / `Stale` / `Down`).
 - **Click to zoom**: full-resolution modal with metadata and a PNG download button.
 - **Auto-refresh**: the Netcare grid reloads from server cache every 300s with a visible
   countdown and a manual "Refresh All" button. MikroTik live polling stays at 30 seconds.
-- **NOC summary strip**: Fresh / Stale / Down counters across all 18 branches above the
+- **NOC summary strip**: Up / Stale / Down counters across all 18 branches above the
   branch grid.
 
 ### Time Range Selection

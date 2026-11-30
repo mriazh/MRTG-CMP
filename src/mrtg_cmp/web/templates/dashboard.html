@@ -1246,7 +1246,7 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
 <!-- NOC Summary Strip -->
 <div class="noc-summary-strip" style="display: flex; align-items: center; gap: 1rem; margin: 1rem 0; padding: 0.75rem 1rem; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 4px; font-size: 0.9rem; font-variant-numeric: tabular-nums; font-family: monospace;">
     <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
-        <span style="color: var(--success); font-weight: 700;">🟢 {{ netcare_status_summary.fresh }} Fresh</span>
+        <span style="color: var(--success); font-weight: 700;">🟢 {{ netcare_status_summary.fresh }} Up</span>
     </span>
     <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
         <span style="color: #FBBF24; font-weight: 700;">🟡 {{ netcare_status_summary.stale }} Stale</span>
@@ -1389,8 +1389,8 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
                         <span class="netcare-service-badge {{ card.service_badge_class }}"
                               title="{{ card.service_label }} &mdash; {{ card.service_description }}">{{ card.service_label }}</span>
                         <span class="status-badge" style="font-size: 0.7rem;">
-                            <span class="status-dot {% if card.status in ('ok',) %}up{% elif card.status == 'pending' %}reset{% else %}down{% endif %}"></span>
-                            {{ card.status }}
+                            <span class="status-dot {% if card.status == 'ok' %}up{% elif card.status in ('stale', 'pending') %}reset{% else %}down{% endif %}"></span>
+                            {% if card.status == 'ok' %}Sync{% elif card.status in ('stale', 'pending') %}Stale{% else %}Down{% endif %}
                         </span>
                     </span>
                 </div>
@@ -1779,6 +1779,14 @@ document.addEventListener('DOMContentLoaded', () => {
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+    }
+
+    // Operator-facing wording for a raw Netcare status. The raw value stays on
+    // the card's data-status, which the filters and the sort keep reading.
+    function netcareStatusLabel(status) {
+        if (status === 'ok') return 'Sync';
+        if (status === 'stale' || status === 'pending') return 'Stale';
+        return 'Down';
     }
 
     function buildPopup(marker) {
@@ -2334,6 +2342,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 const entry = byTarget[card.dataset.target];
                 if (!entry) return;
                 card.dataset.status = entry.status;
+                const badge = card.querySelector('.netcare-card-badges .status-badge');
+                if (badge) {
+                    const dot = badge.querySelector('.status-dot');
+                    if (dot) {
+                        dot.classList.toggle('up', entry.status === 'ok');
+                        dot.classList.toggle('reset', entry.status === 'stale' || entry.status === 'pending');
+                        dot.classList.toggle('down', entry.status !== 'ok' && entry.status !== 'stale' && entry.status !== 'pending');
+                    }
+                    Array.from(badge.childNodes)
+                        .filter(node => node.nodeType === Node.TEXT_NODE)
+                        .forEach(node => { node.textContent = netcareStatusLabel(entry.status); });
+                }
 
                 const img = card.querySelector('.netcare-card-image');
                 const missing = card.querySelector('.netcare-card-image-missing');
@@ -2383,7 +2403,8 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('netcare-modal-target').textContent = card.dataset.target;
             document.getElementById('netcare-modal-type').textContent = card.dataset.type;
             document.getElementById('netcare-modal-address').textContent = card.dataset.address;
-            document.getElementById('netcare-modal-status').textContent = `status: ${card.dataset.status}`;
+            document.getElementById('netcare-modal-status').textContent =
+                `status: ${netcareStatusLabel(card.dataset.status)}`;
 
             const modalImg = document.getElementById('netcare-modal-image');
             modalImg.src = hasImage ? netcareImageSrc(card.dataset.imageUrl, `t=${Date.now()}`) : '';
