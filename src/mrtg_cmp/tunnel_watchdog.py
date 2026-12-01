@@ -109,7 +109,11 @@ class TunnelWatchdog:
             }
 
         try:
-            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
+            # Force IPv4: member.tunnel.web.id is dual-stack, and AAAA crashes IPv4-only hosts.
+            transport = httpx.HTTPTransport(local_address="0.0.0.0")
+            with httpx.Client(
+                transport=transport, timeout=15.0, follow_redirects=True
+            ) as client:
                 # 1. Login to member portal via AJAX API endpoint
                 login_resp = client.post(
                     LOGIN_URL,
@@ -256,7 +260,10 @@ class TunnelWatchdog:
             cookies = portal.get("cookies", {})
             if restart_url:
                 try:
-                    with httpx.Client(cookies=cookies, timeout=15.0) as heal_client:
+                    transport = httpx.HTTPTransport(local_address="0.0.0.0")
+                    with httpx.Client(
+                        transport=transport, cookies=cookies, timeout=15.0
+                    ) as heal_client:
                         resp = heal_client.get(restart_url)
                         self.last_restart_epoch = now
                         msg = (

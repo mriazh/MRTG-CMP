@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from unittest.mock import MagicMock, patch
 
+import httpx
+
 from mrtg_cmp.tunnel_watchdog import MEMBER_BASE_URL, TunnelWatchdog
 
 
@@ -160,3 +162,46 @@ def test_watchdog_auto_heal_restart_success() -> None:
         assert res["action"] == "RESTARTED"
         assert "Restart sukses" in res["message"]
 
+
+def _assert_ipv4_only_transport(transport: object) -> None:
+    assert isinstance(transport, httpx.HTTPTransport)
+    assert transport._pool._local_address == "0.0.0.0"  # type: ignore[attr-defined]
+
+
+def test_inspect_member_portal_forces_ipv4_transport() -> None:
+    """Portal inspection binds its transport to IPv4 so AAAA lookups cannot fail."""
+    client = _mock_portal_client({"code": "200", "message": "terhubung"})
+
+    with patch("httpx.Client", return_value=client) as client_cls:
+        TunnelWatchdog().inspect_member_portal(
+            email="a@b.c", password="pw", service_id="1"
+        )
+
+    _assert_ipv4_only_transport(client_cls.call_args.kwargs["transport"])
+
+
+def test_auto_heal_restart_forces_ipv4_transport() -> None:
+    """Restart request binds its transport to IPv4 as well."""
+    wd = TunnelWatchdog()
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"message": "Restart sukses"}
+
+    with (
+        patch.object(wd, "diagnose", return_value={"code": "PORT_CLOSED"}),
+        patch.object(
+            wd,
+            "inspect_member_portal",
+            return_value={
+                "success": True,
+                "needs_restart": True,
+                "restart_url": "http://example.com/restart",
+                "cookies": {"PHPSESSID": "session_cookie"},
+            },
+        ),
+        patch("httpx.Client.get", return_value=mock_resp),
+        patch("httpx.Client", wraps=httpx.Client) as client_cls,
+    ):
+        res = wd.auto_heal_if_needed()
+
+    assert res["action"] == "RESTARTED"
+    _assert_ipv4_only_transport(client_cls.call_args.kwargs["transport"])
