@@ -1232,17 +1232,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && backdrop && backdrop.classList.contains('open')) {
-            closeModal();
-        }
+        if (e.key !== 'Escape') return;
+        const top = getTopOpenModal();
+        if (top === deleteModal) closeDeleteModal();
+        else if (top === editModal) closeEditModal();
+        else if (top === backdrop) closeModal();
     });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Tab') return;
-        if (backdrop && backdrop.classList.contains('open')) trapFocus(e, backdrop);
+        const top = getTopOpenModal();
+        if (top) trapFocus(e, top);
     });
 
     function openModalForButton(btn) {
         dialogOpener = document.activeElement;
+        pushModal(backdrop);
         const room = btn.getAttribute('data-room');
         const phone = btn.getAttribute('data-phone');
         const ssid = btn.getAttribute('data-ssid');
@@ -1397,6 +1401,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function openEditModal(btn) {
         dialogOpener = document.activeElement;
+        pushModal(editModal);
         setError(editErrorEl, '');
         if (btn) {
             editingOriginalNo = parseInt(btn.getAttribute('data-no'), 10);
@@ -1421,6 +1426,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function openDeleteModal(no, location) {
         dialogOpener = document.activeElement;
+        pushModal(deleteModal);
         setError(deleteErrorEl, '');
         pendingDeleteNo = no;
         if (deleteMessageEl) {
@@ -1594,17 +1600,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        if (editModal && editModal.classList.contains('open')) {
-            closeEditModal();
-        } else if (deleteModal && deleteModal.classList.contains('open')) {
-            closeDeleteModal();
-        }
+        const top = getTopOpenModal();
+        if (top === deleteModal) closeDeleteModal();
+        else if (top === editModal) closeEditModal();
+        else if (top === backdrop) closeModal();
     });
 
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Tab') return;
-        const modal = document.querySelector('.orbit-modal-backdrop.open');
-        if (modal) trapFocus(e, modal);
+        const top = getTopOpenModal();
+        if (top) trapFocus(e, top);
     });
 
     // 4. Auto-refresh & Countdown (Phase 40)
