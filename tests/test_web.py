@@ -588,7 +588,7 @@ def test_dashboard_renders_netcare_progress_dialog(client_with_db: TestClient) -
     assert "finishNetcareProgress" in resp.text
     assert "/api/netcare/query" in resp.text
     assert "/api/netcare/status" in resp.text
-    assert "setTimeout(closeNetcareProgress, 1000)" in resp.text
+    assert "netcareProgressDismissToken" in resp.text
 
     # The dialog is polite: hidden until a query starts, and the copy reassures
     # the operator that the page stays usable.
@@ -3092,7 +3092,11 @@ def test_orbit_dialogs_trap_and_restore_focus() -> None:
     assert "function trapFocus(" in script, "orbit page lacks a shared focus trap helper"
     assert "function restoreFocus(" in script, "orbit page lacks a focus restore helper"
     assert "function getFocusable(" in script, "orbit page lacks a focusable-element helper"
-    assert "dialogOpener" in script, "orbit page does not track the dialog opener"
+    assert "modalStack" in script, "orbit page lacks a modal stack"
+    assert "dialogOpenerStack" in script, "orbit page lacks an opener stack"
+    assert "getTopOpenModal" in script, "orbit page lacks topmost modal selection"
+    assert "tabindex" in script, "orbit focus trap lacks a tabindex fallback"
+    assert "aria-hidden" in script, "orbit focusable filter lacks aria-hidden handling"
     assert "'Tab'" in script, "orbit page does not handle Tab for focus containment"
     assert "shiftKey" in script, "orbit page does not handle Shift+Tab"
     assert "dialogOpener = document.activeElement;" in script

@@ -1057,14 +1057,46 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     let dialogOpener = null;
+    const modalStack = [];
+    const dialogOpenerStack = [];
+    function pushModal(modal) {
+        modalStack.push(modal);
+        dialogOpenerStack.push(document.activeElement);
+    }
+    function popModal() {
+        modalStack.pop();
+        const opener = dialogOpenerStack.pop();
+        if (opener && typeof opener.focus === 'function') opener.focus();
+    }
+    function getTopOpenModal() {
+        for (let i = modalStack.length - 1; i >= 0; i--) {
+            const candidate = modalStack[i];
+            if (candidate && candidate.classList && candidate.classList.contains('open')) return candidate;
+        }
+        if (deleteModal && deleteModal.classList && deleteModal.classList.contains('open')) return deleteModal;
+        if (editModal && editModal.classList && editModal.classList.contains('open')) return editModal;
+        if (backdrop && backdrop.classList && backdrop.classList.contains('open')) return backdrop;
+        return null;
+    }
     function getFocusable(container) {
         if (!container) return [];
-        return Array.from(container.querySelectorAll('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'))
-            .filter(el => el.offsetParent !== null || el === document.activeElement);
+        return Array.from(container.querySelectorAll('a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])'))
+            .filter(el => !el.disabled && el.type !== 'hidden' && el.getAttribute('aria-hidden') !== 'true');
     }
     function trapFocus(event, container) {
-        const focusable = getFocusable(container);
-        if (!focusable.length) return;
+        let focusable = getFocusable(container);
+        if (!focusable.length) {
+            if (container && !container.hasAttribute('tabindex')) container.setAttribute('tabindex', '-1');
+            if (container) container.focus();
+            event.preventDefault();
+            return;
+        }
+        if (!focusable.includes(document.activeElement)) {
+            const target = event.shiftKey ? focusable[focusable.length - 1] : focusable[0];
+            target.focus();
+            event.preventDefault();
+            return;
+        }
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         if (event.shiftKey) {
@@ -1079,9 +1111,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     }
-        function restoreFocus() {
-            if (dialogOpener) { dialogOpener.focus(); dialogOpener = null; }
+    function restoreFocus() {
+        if (dialogOpenerStack.length) {
+            const opener = dialogOpenerStack.pop();
+            modalStack.pop();
+            if (opener && typeof opener.focus === 'function') opener.focus();
+        } else if (dialogOpener) {
+            dialogOpener.focus();
+            dialogOpener = null;
         }
+    }
     // 1. Filter Pills
     // Scoped to the filter bar: the sort toggle below reuses the .orbit-pill
     // look and must not be picked up as a status filter.
