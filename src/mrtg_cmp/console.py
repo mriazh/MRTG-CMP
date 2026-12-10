@@ -154,12 +154,8 @@ def format_tabular_output(items: list[dict[str, Any]]) -> str:
     if not items:
         return "(no items found)"
 
-    # If single item with many fields (e.g. /system resource print or routerboard print),
-    # format as vertical key-value pairs matching native Winbox CLI output style
-    if len(items) == 1 and len(items[0]) > 5:
-        data = items[0]
-        filtered = {k: v for k, v in data.items() if k not in (".id", "invalid")}
-        return format_key_value_output(filtered)
+    # Print/list results remain table-shaped regardless of row count; actual
+    # object commands call format_key_value_output() directly.
 
     # Determine columns in preferred order
     # Priority columns first, then others
@@ -512,6 +508,7 @@ def execute_routeros_command(
         use_ssl=False,
         plaintext_login=True,
     )
+    pool.set_timeout(15)
 
     try:
         client = pool.get_api()
@@ -553,9 +550,22 @@ def execute_routeros_command(
             resource = client.get_resource(resource_path)
             res = resource.get(**args_dict)
             if isinstance(res, list):
+                # Actual single-object commands keep native vertical output.
+                if (
+                    len(res) == 1
+                    and isinstance(res[0], dict)
+                    and resource_path in (
+                        "/system/resource",
+                        "/system/identity",
+                        "/system/routerboard",
+                    )
+                ):
+                    filtered = {k: v for k, v in res[0].items() if k not in (".id", "invalid")}
+                    return True, format_key_value_output(filtered)
                 return True, format_tabular_output(res)
             elif isinstance(res, dict):
-                return True, format_key_value_output(res)
+                filtered = {k: v for k, v in res.items() if k not in (".id", "invalid")}
+                return True, format_key_value_output(filtered)
             return True, str(res)
 
         elif action_verb == "add":
@@ -593,10 +603,18 @@ def execute_routeros_command(
 
     except (RouterOsApiCommunicationError, RouterOsApiError) as e:
         err_msg = str(e)
+        if "timed out" in err_msg.lower() or "timeout" in err_msg.lower():
+            return False, "RouterOS API request timed out"
         return False, f"failure: {err_msg}"
-    except (RouterOsApiConnectionError, TimeoutError):
+    except (RouterOsApiConnectionError, TimeoutError) as e:
+        err_msg = str(e)
+        if "timed out" in err_msg.lower() or "timeout" in err_msg.lower():
+            return False, "RouterOS API request timed out"
         return False, "Error: Lost connection to MikroTik RouterOS"
     except Exception as e:
+        err_msg = str(e)
+        if "timed out" in err_msg.lower() or "timeout" in err_msg.lower():
+            return False, "RouterOS API request timed out"
         return False, f"Execution error: {e}"
     finally:
         pool.disconnect()

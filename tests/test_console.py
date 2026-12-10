@@ -87,6 +87,32 @@ def test_format_tabular_output() -> None:
     assert "bridge-LAN" in formatted
 
 
+def test_format_tabular_output_single_detail_row_stays_table() -> None:
+    """A single interface detail row remains a column table, not key/value."""
+    data = [
+        {
+            "name": "ether1",
+            "type": "ether",
+            "running": "true",
+            "mtu": "1500",
+            "mac-address": "AA:BB:CC:DD:EE:FF",
+            "comment": "uplink",
+            "status": "up",
+        }
+    ]
+    formatted = format_tabular_output(data)
+    assert "NAME" in formatted
+    assert "TYPE" in formatted
+    assert "STATUS" in formatted
+    assert "ether1" in formatted
+    # Table shape: header and separator lines present
+    lines = formatted.splitlines()
+    assert len(lines) >= 3
+    assert set(lines[1].replace(" ", "")) <= {"-"}
+    # Not key/value shape
+    assert ":" not in lines[0]
+
+
 def test_format_key_value_output() -> None:
     """format_key_value_output formats key value pairs cleanly."""
     data = {"cpu": "12%", "uptime": "79d", "board-name": "hEX PoE"}
@@ -299,6 +325,67 @@ def test_execute_routeros_command_whoami_rejected_locally() -> None:
         assert "whoami" in out
         assert "unknown" in out.lower() or "unsupported" in out.lower()
         mock_pool_cls.assert_not_called()
+
+
+def test_execute_routeros_command_sets_api_timeout() -> None:
+    """execute_routeros_command sets 15s timeout and maps timeout errors clearly."""
+    now = time.time()
+    session = ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+
+    mock_resource = MagicMock()
+    mock_resource.get.side_effect = TimeoutError("timed out")
+    mock_client = MagicMock()
+    mock_client.get_resource.return_value = mock_resource
+
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.get_api.return_value = mock_client
+        mock_pool_cls.return_value = mock_pool
+
+        ok, out = execute_routeros_command(session, "/ip address print")
+        assert ok is False
+        assert out == "RouterOS API request timed out"
+        mock_pool.set_timeout.assert_called_once_with(15)
+
+
+def test_execute_routeros_command_preserves_other_api_errors() -> None:
+    """Non-timeout API errors keep their original failure message."""
+    from routeros_api.exceptions import RouterOsApiCommunicationError
+
+    now = time.time()
+    session = ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+
+    mock_resource = MagicMock()
+    mock_resource.get.side_effect = RouterOsApiCommunicationError("boom", "boom")
+    mock_client = MagicMock()
+    mock_client.get_resource.return_value = mock_resource
+
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.get_api.return_value = mock_client
+        mock_pool_cls.return_value = mock_pool
+
+        ok, out = execute_routeros_command(session, "/ip address print")
+        assert ok is False
+        assert "boom" in out
 
 
 def test_interface_print_detail_still_parses() -> None:
