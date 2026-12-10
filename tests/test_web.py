@@ -2499,9 +2499,27 @@ def test_orbit_renders_the_sort_toolbar(client_with_db: TestClient) -> None:
     assert resp.status_code == 200
     assert 'id="orbit-sort"' in resp.text
     assert 'id="orbit-sort-dir"' not in resp.text
-    for value in ("location-asc", "location-desc", "modem-no-asc", "modem-no-desc", "quota-asc", "quota-desc", "status-asc", "status-desc"):
+    for value in (
+        "location-asc",
+        "location-desc",
+        "modem-no-asc",
+        "modem-no-desc",
+        "quota-asc",
+        "quota-desc",
+        "status-asc",
+        "status-desc",
+    ):
         assert f'<option value="{value}"' in resp.text
-    for label in ("Location (A\u2013Z)", "Location (Z\u2013A)", "Modem No (Low to High)", "Modem No (High to Low)", "Remaining Quota (Lowest First)", "Remaining Quota (Highest First)", "Status (Active First)", "Status (Idle First)"):
+    for label in (
+        "Location (A\u2013Z)",
+        "Location (Z\u2013A)",
+        "Modem No (Low to High)",
+        "Modem No (High to Low)",
+        "Remaining Quota (Lowest First)",
+        "Remaining Quota (Highest First)",
+        "Status (Active First)",
+        "Status (Idle First)",
+    ):
         assert label in resp.text
 
 
@@ -3054,7 +3072,14 @@ def test_shared_focus_visible_outline_replaces_audited_suppressions() -> None:
     ), "base.html lacks a shared 2px focus-visible outline"
     assert "outline-offset: 2px" in base
 
-    for name in ("base.html", "orbit.html", "dashboard.html", "console.html", "logs.html", "login.html"):
+    for name in (
+        "base.html",
+        "orbit.html",
+        "dashboard.html",
+        "console.html",
+        "logs.html",
+        "login.html",
+    ):
         template = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
         assert "outline: none" not in template, f"{name} still suppresses focus outlines"
 
@@ -3072,7 +3097,13 @@ def test_orbit_dialogs_trap_and_restore_focus() -> None:
     assert "shiftKey" in script, "orbit page does not handle Shift+Tab"
     assert "dialogOpener = document.activeElement;" in script
     assert "dialogOpener.focus()" in script
-    for close_id in ("btn-close-modal", "btn-close-orbit-edit", "btn-close-orbit-delete", "btn-cancel-orbit-edit", "btn-cancel-orbit-delete"):
+    for close_id in (
+        "btn-close-modal",
+        "btn-close-orbit-edit",
+        "btn-close-orbit-delete",
+        "btn-cancel-orbit-edit",
+        "btn-cancel-orbit-delete",
+    ):
         assert close_id in script, f"orbit close action {close_id} is no longer wired"
 
 
@@ -3089,5 +3120,13 @@ def test_dashboard_dialogs_trap_and_restore_focus() -> None:
     assert "shiftKey" in script, "dashboard page does not handle Shift+Tab"
     assert "dialogOpener = document.activeElement;" in script
     assert "dialogOpener.focus()" in script
-    for close_id in ("netcare-modal-close", "netcare-edit-modal-close", "netcare-delete-modal-close", "netcare-progress-cancel", "netcare-progress-dismiss", "matrix-close-btn", "matrix-cancel-btn"):
+    for close_id in (
+        "netcare-modal-close",
+        "netcare-edit-modal-close",
+        "netcare-delete-modal-close",
+        "netcare-progress-cancel",
+        "netcare-progress-dismiss",
+        "matrix-close-btn",
+        "matrix-cancel-btn",
+    ):
         assert close_id in script, f"dashboard close action {close_id} is no longer wired"
