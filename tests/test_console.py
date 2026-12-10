@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from mrtg_cmp.console import (
     ConsoleSession,
     ConsoleSessionManager,
@@ -210,3 +212,98 @@ def test_console_auth_sets_pool_timeout() -> None:
         assert identity == "MikroTik-Main"
         mock_pool.set_timeout.assert_called_once_with(15)
 
+
+def test_resolve_command_tokens_ipsec_monitor_paths() -> None:
+    """Read-only RouterOS v6 IPsec monitor paths resolve to their own resources."""
+    path, verb, args = resolve_command_tokens(["ip", "ipsec", "active-peers", "print", "detail"])
+    assert path == "/ip/ipsec/active-peers"
+    assert verb == "print"
+    assert args == {}
+
+    path, verb, args = resolve_command_tokens(["ip", "ipsec", "installed-sa", "print"])
+    assert path == "/ip/ipsec/installed-sa"
+    assert verb == "print"
+    assert args == {}
+
+    # Prefix/abbreviation-style access still resolves to the same concrete path.
+    path, verb, args = resolve_command_tokens(["ip", "ipsec", "active", "print"])
+    assert path == "/ip/ipsec/active-peers"
+    assert verb == "print"
+    assert args == {}
+
+
+def test_resolve_command_tokens_rejects_unknown_bare_word() -> None:
+    """Unknown bare RouterOS words are not converted into print selectors."""
+    with pytest.raises(ValueError):
+        resolve_command_tokens(["whoami"])
+
+
+def test_execute_routeros_command_ipsec_monitor_paths_mocked_pool() -> None:
+    """IPsec monitor commands dispatch to their dedicated read-only resource paths."""
+    now = time.time()
+    session = ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+    mock_resource = MagicMock()
+    mock_resource.get.return_value = [{"peer": "A", "status": "established"}]
+    mock_client = MagicMock()
+    mock_client.get_resource.return_value = mock_resource
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.get_api.return_value = mock_client
+        mock_pool_cls.return_value = mock_pool
+        ok, out = execute_routeros_command(session, "/ip ipsec active-peers print detail")
+        assert ok is True
+        assert "established" in out
+        mock_client.get_resource.assert_called_with("/ip/ipsec/active-peers")
+        mock_resource.get.assert_called()
+
+    mock_resource2 = MagicMock()
+    mock_resource2.get.return_value = [{"spi": "0x123", "state": "mature"}]
+    mock_client2 = MagicMock()
+    mock_client2.get_resource.return_value = mock_resource2
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.get_api.return_value = mock_client2
+        mock_pool_cls.return_value = mock_pool
+        ok, out = execute_routeros_command(session, "/ip ipsec installed-sa print")
+        assert ok is True
+        assert "mature" in out
+        mock_client2.get_resource.assert_called_with("/ip/ipsec/installed-sa")
+        mock_resource2.get.assert_called()
+
+
+def test_execute_routeros_command_whoami_rejected_locally() -> None:
+    """Bare unsupported commands never create an API pool or dispatch a selector."""
+    now = time.time()
+    session = ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        ok, out = execute_routeros_command(session, "whoami")
+        assert ok is False
+        assert "whoami" in out
+        assert "unknown" in out.lower() or "unsupported" in out.lower()
+        mock_pool_cls.assert_not_called()
+
+
+def test_interface_print_detail_still_parses() -> None:
+    """Existing interface print detail behavior remains intact."""
+    path, verb, args = resolve_command_tokens(["interface", "print", "detail"])
+    assert path == "/interface"
+    assert verb == "print"
+    assert args == {}

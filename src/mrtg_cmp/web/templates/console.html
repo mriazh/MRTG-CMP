@@ -405,6 +405,38 @@ Console Bridge active via RouterOS API. Press TAB for autocomplete or type /help
                 verbs: ["print", "add", "set", "remove", "enable", "disable", "reset-counters"],
                 params: ["name=", "password=", "profile=", "server=", "limit-uptime=", "limit-bytes-total=", "comment="]
             },
+            "/ip/ipsec": {
+                submenus: ["peer", "identity", "profile", "policy", "proposal", "active-peers", "installed-sa"],
+                verbs: ["export"]
+            },
+            "/ip/ipsec/peer": {
+                verbs: ["print", "add", "set", "remove", "enable", "disable", "comment", "export"],
+                params: ["address=", "secret=", "auth-method=", "comment=", "disabled="]
+            },
+            "/ip/ipsec/identity": {
+                verbs: ["print", "add", "set", "remove", "enable", "disable", "comment"],
+                params: ["peer=", "auth-method=", "secret=", "comment=", "disabled="]
+            },
+            "/ip/ipsec/profile": {
+                verbs: ["print", "add", "set", "remove", "comment"],
+                params: ["name=", "hash-algorithm=", "enc-algorithm=", "dh-group=", "comment="]
+            },
+            "/ip/ipsec/policy": {
+                verbs: ["print", "add", "set", "remove", "enable", "disable", "comment"],
+                params: ["src-address=", "dst-address=", "protocol=", "action=", "level=", "comment=", "disabled="]
+            },
+            "/ip/ipsec/proposal": {
+                verbs: ["print", "add", "set", "remove", "comment"],
+                params: ["name=", "auth-algorithms=", "enc-algorithms=", "lifetime=", "comment="]
+            },
+            "/ip/ipsec/active-peers": {
+                verbs: ["print"],
+                params: []
+            },
+            "/ip/ipsec/installed-sa": {
+                verbs: ["print"],
+                params: []
+            },
             "/interface": {
                 submenus: ["ethernet", "bridge", "sstp-client", "vlan", "bonding", "list", "gre", "eoip", "ipip"],
                 verbs: ["print", "set", "enable", "disable", "comment", "export"],

@@ -280,6 +280,8 @@ ROUTEROS_V6_PATH_TREE: dict[str, Any] = {
             "profile": {},
             "policy": {},
             "proposal": {},
+            "active-peers": {},
+            "installed-sa": {},
         },
         "neighbor": {"discovery-settings": {}},
         "pool": {},
@@ -439,6 +441,9 @@ def resolve_command_tokens(tokens: list[str]) -> tuple[str, str, dict[str, str]]
             idx += 1
             break
 
+        # Unknown bare word: do not silently turn it into a print selector (e.g. whoami).
+        if not path_parts:
+            raise ValueError(f"Unsupported or unknown RouterOS command: {token}")
         # If not matched as path or verb, break to argument parsing
         break
 
@@ -491,6 +496,14 @@ def execute_routeros_command(
     if not tokens:
         return True, ""
 
+    # Reject unknown bare commands locally before any API pool/connection is created.
+    if len(tokens) == 1:
+        first_token = tokens[0].strip("/").lower()
+        if first_token not in ("reboot",):
+            try:
+                resolve_command_tokens(tokens)
+            except ValueError as exc:
+                return False, str(exc)
     pool = routeros_api.RouterOsApiPool(
         host=session.host,
         port=session.port,
