@@ -282,6 +282,14 @@
             border: 1px solid #A6F4C5;
         }
 
+        /* Shared keyboard focus indicator (Task 2). Pointer focus keeps existing
+           component :focus border/box-shadow styling; only keyboard focus gets
+           the visible outline. */
+        :focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
         {% block extra_styles %}{% endblock %}
     </style>
     {% block extra_head %}{% endblock %}

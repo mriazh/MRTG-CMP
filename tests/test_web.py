@@ -3040,3 +3040,20 @@ def test_summary_strip_reads_up_stale_down(client_with_db: TestClient) -> None:
     assert "Stale</span>" in summary.group(0)
     assert "Down</span>" in summary.group(0)
     assert "Fresh" not in summary.group(0)
+
+
+def test_shared_focus_visible_outline_replaces_audited_suppressions() -> None:
+    """Shared keyboard focus styling must exist and local suppressions must be gone."""
+
+    base = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
+
+    assert re.search(
+        r":focus-visible\s*\{[^}]*outline:\s*2px\s+solid\s+var\(--primary\)",
+        base,
+        re.DOTALL,
+    ), "base.html lacks a shared 2px focus-visible outline"
+    assert "outline-offset: 2px" in base
+
+    for name in ("base.html", "orbit.html", "dashboard.html", "console.html", "logs.html", "login.html"):
+        template = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+        assert "outline: none" not in template, f"{name} still suppresses focus outlines"
