@@ -1056,6 +1056,32 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    let dialogOpener = null;
+    function getFocusable(container) {
+        if (!container) return [];
+        return Array.from(container.querySelectorAll('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'))
+            .filter(el => el.offsetParent !== null || el === document.activeElement);
+    }
+    function trapFocus(event, container) {
+        const focusable = getFocusable(container);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+            if (document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            }
+        } else {
+            if (document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    }
+        function restoreFocus() {
+            if (dialogOpener) { dialogOpener.focus(); dialogOpener = null; }
+        }
     // 1. Filter Pills
     // Scoped to the filter bar: the sort toggle below reuses the .orbit-pill
     // look and must not be picked up as a status filter.
@@ -1153,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!backdrop) return;
         backdrop.classList.remove('open');
         backdrop.setAttribute('aria-hidden', 'true');
+        restoreFocus();
     }
 
     if (closeBtn) {
@@ -1170,8 +1197,13 @@ document.addEventListener('DOMContentLoaded', () => {
             closeModal();
         }
     });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        if (backdrop && backdrop.classList.contains('open')) trapFocus(e, backdrop);
+    });
 
     function openModalForButton(btn) {
+        dialogOpener = document.activeElement;
         const room = btn.getAttribute('data-room');
         const phone = btn.getAttribute('data-phone');
         const ssid = btn.getAttribute('data-ssid');
@@ -1220,6 +1252,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         backdrop.classList.add('open');
         backdrop.setAttribute('aria-hidden', 'false');
+        const _packageFocusables = getFocusable(backdrop);
+        if (_packageFocusables.length) _packageFocusables[0].focus();
     }
 
     // Delegated click handler on the grid container for modal detail buttons
@@ -1323,6 +1357,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openEditModal(btn) {
+        dialogOpener = document.activeElement;
         setError(editErrorEl, '');
         if (btn) {
             editingOriginalNo = parseInt(btn.getAttribute('data-no'), 10);
@@ -1346,6 +1381,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openDeleteModal(no, location) {
+        dialogOpener = document.activeElement;
         setError(deleteErrorEl, '');
         pendingDeleteNo = no;
         if (deleteMessageEl) {
@@ -1353,16 +1389,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 + 'A timestamped backup is kept before the file is rewritten.';
         }
         toggleModal(deleteModal, true);
+        const _deleteFocusables = getFocusable(deleteModal);
+        if (_deleteFocusables.length) _deleteFocusables[0].focus();
     }
 
     function closeEditModal() {
         toggleModal(editModal, false);
         editingOriginalNo = null;
+        restoreFocus();
     }
 
     function closeDeleteModal() {
         toggleModal(deleteModal, false);
         pendingDeleteNo = null;
+        restoreFocus();
     }
 
     function readFormPayload() {
@@ -1520,6 +1560,12 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (deleteModal && deleteModal.classList.contains('open')) {
             closeDeleteModal();
         }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        const modal = document.querySelector('.orbit-modal-backdrop.open');
+        if (modal) trapFocus(e, modal);
     });
 
     // 4. Auto-refresh & Countdown (Phase 40)

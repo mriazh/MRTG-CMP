@@ -3057,3 +3057,37 @@ def test_shared_focus_visible_outline_replaces_audited_suppressions() -> None:
     for name in ("base.html", "orbit.html", "dashboard.html", "console.html", "logs.html", "login.html"):
         template = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
         assert "outline: none" not in template, f"{name} still suppresses focus outlines"
+
+
+def test_orbit_dialogs_trap_and_restore_focus() -> None:
+    """Orbit dialogs must trap Tab focus and restore focus to their opener."""
+
+    script = _orbit_template()
+
+    assert "function trapFocus(" in script, "orbit page lacks a shared focus trap helper"
+    assert "function restoreFocus(" in script, "orbit page lacks a focus restore helper"
+    assert "function getFocusable(" in script, "orbit page lacks a focusable-element helper"
+    assert "dialogOpener" in script, "orbit page does not track the dialog opener"
+    assert "'Tab'" in script, "orbit page does not handle Tab for focus containment"
+    assert "shiftKey" in script, "orbit page does not handle Shift+Tab"
+    assert "dialogOpener = document.activeElement;" in script
+    assert "dialogOpener.focus()" in script
+    for close_id in ("btn-close-modal", "btn-close-orbit-edit", "btn-close-orbit-delete", "btn-cancel-orbit-edit", "btn-cancel-orbit-delete"):
+        assert close_id in script, f"orbit close action {close_id} is no longer wired"
+
+
+def test_dashboard_dialogs_trap_and_restore_focus() -> None:
+    """Dashboard dialogs must trap Tab focus and restore focus to their opener."""
+
+    script = _dashboard_template()
+
+    assert "function trapFocus(" in script, "dashboard page lacks a shared focus trap helper"
+    assert "function restoreFocus(" in script, "dashboard page lacks a focus restore helper"
+    assert "function getFocusable(" in script, "dashboard page lacks a focusable-element helper"
+    assert "dialogOpener" in script, "dashboard page does not track the dialog opener"
+    assert "'Tab'" in script, "dashboard page does not handle Tab for focus containment"
+    assert "shiftKey" in script, "dashboard page does not handle Shift+Tab"
+    assert "dialogOpener = document.activeElement;" in script
+    assert "dialogOpener.focus()" in script
+    for close_id in ("netcare-modal-close", "netcare-edit-modal-close", "netcare-delete-modal-close", "netcare-progress-cancel", "netcare-progress-dismiss", "matrix-close-btn", "matrix-cancel-btn"):
+        assert close_id in script, f"dashboard close action {close_id} is no longer wired"
