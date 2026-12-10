@@ -784,7 +784,13 @@
         <button class="orbit-pill active" id="pill-filter-all" data-filter="all" type="button">
             All Modems ({{ stats.all }})
         </button>
-        {% set has_quota_count = modems | selectattr('total_remaining_gb', 'gt', 0) | list | length %}
+        {% set _quota_ns = namespace(has_quota_count=0) %}
+        {% for _m in modems %}
+            {% if _m.total_remaining_gb > 0 %}
+                {% set _quota_ns.has_quota_count = _quota_ns.has_quota_count + 1 %}
+            {% endif %}
+        {% endfor %}
+        {% set has_quota_count = _quota_ns.has_quota_count %}
         {% set no_quota_count = (modems | length) - has_quota_count %}
         <button class="orbit-pill" id="pill-filter-has-quota" data-filter="has-quota" type="button">
             Has Quota ({{ has_quota_count }})
