@@ -472,7 +472,8 @@ def test_orbit_route_renders_dashboard(client_with_db: TestClient) -> None:
     assert "Telkomsel Orbit" in resp.text
     assert "orbit-card" in resp.text
     assert "All Modems" in resp.text
-    assert "Active in Room" in resp.text
+    assert "Has Quota" in resp.text
+    assert "No Quota" in resp.text
 
 def test_dashboard_renders_netcare_section(client_with_db: TestClient) -> None:
     """The unified dashboard renders the Netcare branch grid and filter pills."""
@@ -2497,10 +2498,10 @@ def test_orbit_renders_the_sort_toolbar(client_with_db: TestClient) -> None:
 
     assert resp.status_code == 200
     assert 'id="orbit-sort"' in resp.text
-    assert 'id="orbit-sort-dir"' in resp.text
-    for value in ("location", "modem-no", "quota", "status"):
+    assert 'id="orbit-sort-dir"' not in resp.text
+    for value in ("location-asc", "location-desc", "modem-no-asc", "modem-no-desc", "quota-asc", "quota-desc", "status-asc", "status-desc"):
         assert f'<option value="{value}"' in resp.text
-    for label in ("Location", "Modem No", "Remaining Quota", "Active Status"):
+    for label in ("Location (A\u2013Z)", "Location (Z\u2013A)", "Modem No (Low to High)", "Modem No (High to Low)", "Remaining Quota (Lowest First)", "Remaining Quota (Highest First)", "Status (Active First)", "Status (Idle First)"):
         assert label in resp.text
 
 
@@ -2521,10 +2522,10 @@ def test_orbit_quota_sort_puts_the_lowest_remaining_modem_first() -> None:
     script = _orbit_template()
 
     assert "function applyOrbitSort()" in script
-    assert "quota: card => Number(card.getAttribute('data-quota')) || 0," in script
-    # Ascending is the natural direction for quota, so the default order really
-    # is lowest-first rather than merely being labelled that way.
-    assert "orbitSortDir.dataset.direction !== 'desc'" in script
+    assert "quota-asc" in script
+    assert "quota-desc" in script
+    # Explicit sort choices carry their own direction; no generic toggle.
+    assert 'id="orbit-sort-dir"' not in _orbit_template()
 
 
 def test_orbit_sort_reorders_the_grid_instead_of_rebuilding_it() -> None:

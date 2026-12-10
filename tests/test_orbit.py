@@ -861,8 +861,8 @@ def test_orbit_dashboard_html_view(client_with_db: TestClient) -> None:
 
     assert "Telkomsel Orbit Modem Monitoring" in text
     assert "All Modems (12)" in text
-    assert "Active in Room (5)" in text
-    assert "Idle / Spare (7)" in text
+    assert "Has Quota (10)" in text
+    assert "No Quota (2)" in text
     # Decommissioned / EX_CUSTOMED category was removed in Phase 59
     assert "Decommissioned" not in text
     assert "EX_CUSTOMER" not in text
