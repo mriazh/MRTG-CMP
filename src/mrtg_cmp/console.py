@@ -508,9 +508,9 @@ def execute_routeros_command(
         use_ssl=False,
         plaintext_login=True,
     )
-    pool.set_timeout(15)
 
     try:
+        pool.set_timeout(15)
         client = pool.get_api()
 
         # Handle ping command (/ping or /tool ping)

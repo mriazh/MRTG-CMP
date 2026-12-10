@@ -388,6 +388,31 @@ def test_execute_routeros_command_preserves_other_api_errors() -> None:
         assert "boom" in out
 
 
+def test_execute_routeros_command_disconnects_when_timeout_setup_fails() -> None:
+    """set_timeout failures still release the API pool through finally."""
+    now = time.time()
+    session = ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.set_timeout.side_effect = RuntimeError("boom")
+        mock_pool_cls.return_value = mock_pool
+
+        ok, out = execute_routeros_command(session, "/ip address print")
+        assert ok is False
+        assert "boom" in out
+        mock_pool.disconnect.assert_called_once()
+
+
 def test_interface_print_detail_still_parses() -> None:
     """Existing interface print detail behavior remains intact."""
     path, verb, args = resolve_command_tokens(["interface", "print", "detail"])
