@@ -2188,9 +2188,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && modalBackdrop && modalBackdrop.classList.contains('open')) {
-                closeMatrixModal();
-            }
+            if (e.key !== 'Escape') return;
+            if (getTopOpenModal() === modalBackdrop) closeMatrixModal();
         });
 
         // Live telemetry poll: 30s. Netcare page auto-refresh: 300s (FR-13.1).
@@ -2586,9 +2585,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (event.target === netcareModal) closeNetcareModal();
         });
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && netcareModal.classList.contains('open')) {
-                closeNetcareModal();
-            }
+            if (event.key !== 'Escape') return;
+            if (getTopOpenModal() === netcareModal) closeNetcareModal();
         });
 
         // --- Netcare Target Link CRUD Modals & Logic ---
@@ -2779,7 +2777,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         throw new Error(errData.detail || errData.error || `HTTP ${res.status}`);
                     }
                     closeDeleteModal();
-                    closeEditModal();
+                    if (netcareEditModal && netcareEditModal.classList.contains('open')) closeEditModal();
                     showNetcareToast('Target link deleted successfully');
                     setTimeout(() => window.location.reload(), 500);
                 } catch (err) {

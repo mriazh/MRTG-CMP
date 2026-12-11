@@ -3139,3 +3139,40 @@ def test_dashboard_dialogs_trap_and_restore_focus() -> None:
         "matrix-cancel-btn",
     ):
         assert close_id in script, f"dashboard close action {close_id} is no longer wired"
+
+def test_orbit_dialogs_single_escape_and_tab_listeners() -> None:
+    """Orbit must register exactly one document Escape and one document Tab listener."""
+    script = _orbit_template()
+    # Count occurrences of keydown Escape document listeners by marker.
+    escape_listeners = script.count("if (e.key !== 'Escape') return;")
+    tab_listeners = script.count("if (e.key !== 'Tab') return;")
+    assert escape_listeners == 1, f"expected 1 Orbit Escape listener, got {escape_listeners}"
+    assert tab_listeners == 1, f"expected 1 Orbit Tab listener, got {tab_listeners}"
+    assert "getTopOpenModal()" in script
+
+
+def test_dashboard_stale_escape_handlers_route_through_top_open_modal() -> None:
+    """Dashboard stale matrix/netcare Escape handlers must close only their exact modal."""
+    script = _dashboard_template()
+    # The two stale handlers must guard on getTopOpenModal() equality.
+    stale_matrix = (
+        "if (e.key === 'Escape' && modalBackdrop && "
+        "modalBackdrop.classList.contains('open'))"
+    )
+    stale_netcare = (
+        "if (event.key === 'Escape' && netcareModal.classList.contains('open'))"
+    )
+    assert stale_matrix not in script
+    assert stale_netcare not in script
+    assert "getTopOpenModal()" in script
+
+
+def test_dashboard_guarded_edit_close_after_delete() -> None:
+    """Confirm-delete success must only close edit modal if it remains open."""
+    script = _dashboard_template()
+    needle = (
+        "closeDeleteModal();\n"
+        "                    if (netcareEditModal && netcareEditModal.classList.contains('open')) "
+        "closeEditModal();"
+    )
+    assert needle in script

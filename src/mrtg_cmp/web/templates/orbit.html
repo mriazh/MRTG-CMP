@@ -1598,20 +1598,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        const top = getTopOpenModal();
-        if (top === deleteModal) closeDeleteModal();
-        else if (top === editModal) closeEditModal();
-        else if (top === backdrop) closeModal();
-    });
-
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Tab') return;
-        const top = getTopOpenModal();
-        if (top) trapFocus(e, top);
-    });
-
     // 4. Auto-refresh & Countdown (Phase 40)
         const ORBIT_POLL_SECONDS = 300;
     let orbitSecondsLeft = ORBIT_POLL_SECONDS;
