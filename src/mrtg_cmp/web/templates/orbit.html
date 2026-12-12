@@ -219,7 +219,6 @@
 
 .orbit-sort-select:focus {
     border-color: var(--primary);
-    outline: none;
 }
 
 .orbit-sort-toggle {
@@ -784,11 +783,19 @@
         <button class="orbit-pill active" id="pill-filter-all" data-filter="all" type="button">
             All Modems ({{ stats.all }})
         </button>
-        <button class="orbit-pill" id="pill-filter-active" data-filter="active" type="button">
-            Active in Room ({{ stats.active }})
+        {% set _quota_ns = namespace(has_quota_count=0) %}
+        {% for _m in modems %}
+            {% if _m.total_remaining_gb > 0 %}
+                {% set _quota_ns.has_quota_count = _quota_ns.has_quota_count + 1 %}
+            {% endif %}
+        {% endfor %}
+        {% set has_quota_count = _quota_ns.has_quota_count %}
+        {% set no_quota_count = (modems | length) - has_quota_count %}
+        <button class="orbit-pill" id="pill-filter-has-quota" data-filter="has-quota" type="button">
+            Has Quota ({{ has_quota_count }})
         </button>
-        <button class="orbit-pill" id="pill-filter-idle" data-filter="idle" type="button">
-            Idle / Spare ({{ stats.idle }})
+        <button class="orbit-pill" id="pill-filter-no-quota" data-filter="no-quota" type="button">
+            No Quota ({{ no_quota_count }})
         </button>
     </div>
 
@@ -796,12 +803,15 @@
     <div class="orbit-sort-bar" id="orbit-sort-bar">
         <label class="orbit-sort-label" for="orbit-sort">Sort by</label>
         <select class="orbit-sort-select" id="orbit-sort" aria-label="Sort modem cards by">
-            <option value="location" selected>Location</option>
-            <option value="modem-no">Modem No</option>
-            <option value="quota">Remaining Quota (Lowest First)</option>
-            <option value="status">Active Status</option>
+            <option value="location-asc" selected>Location (A–Z)</option>
+            <option value="location-desc">Location (Z–A)</option>
+            <option value="modem-no-asc">Modem No (Low to High)</option>
+            <option value="modem-no-desc">Modem No (High to Low)</option>
+            <option value="quota-asc">Remaining Quota (Lowest First)</option>
+            <option value="quota-desc">Remaining Quota (Highest First)</option>
+            <option value="status-asc">Status (Active First)</option>
+            <option value="status-desc">Status (Idle First)</option>
         </select>
-        <button class="orbit-pill orbit-sort-toggle" id="orbit-sort-dir" data-direction="asc" type="button" aria-label="Toggle sort direction">A&ndash;Z</button>
     </div>
 
     <!-- Modem Cards Grid -->
@@ -1046,10 +1056,79 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    let dialogOpener = null;
+    const modalStack = [];
+    const dialogOpenerStack = [];
+    function pushModal(modal) {
+        modalStack.push(modal);
+        dialogOpenerStack.push(document.activeElement);
+    }
+    function popModal() {
+        modalStack.pop();
+        const opener = dialogOpenerStack.pop();
+        if (opener && typeof opener.focus === 'function') opener.focus();
+    }
+    function getTopOpenModal() {
+        for (let i = modalStack.length - 1; i >= 0; i--) {
+            const candidate = modalStack[i];
+            if (candidate && candidate.classList && candidate.classList.contains('open')) return candidate;
+        }
+        if (deleteModal && deleteModal.classList && deleteModal.classList.contains('open')) return deleteModal;
+        if (editModal && editModal.classList && editModal.classList.contains('open')) return editModal;
+        if (backdrop && backdrop.classList && backdrop.classList.contains('open')) return backdrop;
+        return null;
+    }
+    function getFocusable(container) {
+        if (!container) return [];
+        return Array.from(container.querySelectorAll('a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])'))
+            .filter(el => !el.disabled && el.type !== 'hidden' && el.getAttribute('aria-hidden') !== 'true');
+    }
+    function trapFocus(event, container) {
+        let focusable = getFocusable(container);
+        if (!focusable.length) {
+            if (container && !container.hasAttribute('tabindex')) container.setAttribute('tabindex', '-1');
+            if (container) container.focus();
+            event.preventDefault();
+            return;
+        }
+        if (!focusable.includes(document.activeElement)) {
+            const target = event.shiftKey ? focusable[focusable.length - 1] : focusable[0];
+            target.focus();
+            event.preventDefault();
+            return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+            if (document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            }
+        } else {
+            if (document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    }
+    function restoreFocus() {
+        if (dialogOpenerStack.length) {
+            const opener = dialogOpenerStack.pop();
+            modalStack.pop();
+            if (opener && typeof opener.focus === 'function') opener.focus();
+        } else if (dialogOpener) {
+            dialogOpener.focus();
+            dialogOpener = null;
+        }
+    }
     // 1. Filter Pills
     // Scoped to the filter bar: the sort toggle below reuses the .orbit-pill
     // look and must not be picked up as a status filter.
     const filterPills = document.querySelectorAll('.orbit-filter-bar .orbit-pill');
+
+    function cardHasQuota(card) {
+        return (Number(card.getAttribute('data-quota')) || 0) > 0;
+    }
 
     function applyActiveFilter() {
         const activePill = document.querySelector('.orbit-filter-bar .orbit-pill.active');
@@ -1057,13 +1136,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const cards = document.querySelectorAll('.orbit-card');
 
         cards.forEach(card => {
-            const status = card.getAttribute('data-status');
             if (filter === 'all') {
                 card.style.display = '';
-            } else if (filter === 'active') {
-                card.style.display = (status === 'active') ? '' : 'none';
-            } else if (filter === 'idle') {
-                card.style.display = (status === 'idle') ? '' : 'none';
+            } else if (filter === 'has-quota') {
+                card.style.display = cardHasQuota(card) ? '' : 'none';
+            } else if (filter === 'no-quota') {
+                card.style.display = cardHasQuota(card) ? 'none' : '';
             }
         });
     }
@@ -1075,65 +1153,56 @@ document.addEventListener('DOMContentLoaded', () => {
             applyActiveFilter();
         });
     });
-
-    // 1b. Smart Sort Toolbar (Phase 60)
     const orbitSortSelect = document.getElementById('orbit-sort');
-    const orbitSortDir = document.getElementById('orbit-sort-dir');
     const orbitGrid = document.getElementById('orbit-grid');
-
     // Cards are reordered with appendChild rather than re-rendered, so the grid
     // CSS and the delegated detail-button handler keep working. Cards hidden by
-    // the active status filter keep their display:none.
+    // the active quota filter keep their display:none.
     function applyOrbitSort() {
         if (!orbitGrid || !orbitSortSelect) return;
-
         const key = orbitSortSelect.value;
-        // "Lowest First" is the useful default for quota, so ascending is the
-        // natural direction for every key.
-        const ascending = orbitSortDir ? orbitSortDir.dataset.direction !== 'desc' : true;
-        const rank = {
-            location: card => String(card.getAttribute('data-location') || '').toLowerCase(),
-            'modem-no': card => Number(card.getAttribute('data-modem-no')) || 0,
-            quota: card => Number(card.getAttribute('data-quota')) || 0,
-            status: card => String(card.getAttribute('data-status') || '').toLowerCase(),
-        }[key];
+        const descending = String(key).endsWith('-desc');
+        // Status options already encode their direction (and keep IMEI-pending
+        // at the end in both directions), so only the other keys are negated.
+        const negate = descending && !String(key).startsWith('status-');
+        const rankers = {
+            'location-asc': card => String(card.getAttribute('data-location') || '').toLowerCase(),
+            'location-desc': card => String(card.getAttribute('data-location') || '').toLowerCase(),
+            'modem-no-asc': card => Number(card.getAttribute('data-modem-no')) || 0,
+            'modem-no-desc': card => Number(card.getAttribute('data-modem-no')) || 0,
+            'quota-asc': card => Number(card.getAttribute('data-quota')) || 0,
+            'quota-desc': card => Number(card.getAttribute('data-quota')) || 0,
+            'status-asc': card => statusRank(card, true),
+            'status-desc': card => statusRank(card, false),
+        };
+        const rank = rankers[key];
         if (!rank) return;
-
         const sorted = Array.from(orbitGrid.querySelectorAll('.orbit-card')).sort((a, b) => {
             const left = rank(a);
             const right = rank(b);
-            const result = (typeof left === 'string' || typeof right === 'string')
+            let result = (typeof left === 'string' || typeof right === 'string')
                 ? String(left).localeCompare(String(right))
                 : left - right;
+            if (negate) result = -result;
             if (result !== 0) return result;
             // Ties break on the modem number so the order is stable between
             // polls instead of shuffling every 30 seconds.
             return String(a.getAttribute('data-modem-no') || '')
                 .localeCompare(String(b.getAttribute('data-modem-no') || ''));
         });
-
         sorted.forEach(card => orbitGrid.appendChild(card));
-
-        if (orbitSortDir) {
-            orbitSortDir.textContent = ascending ? 'A\u2193' : 'Z\u2191';
-            orbitSortDir.setAttribute(
-                'aria-label',
-                ascending ? 'Sort descending' : 'Sort ascending',
-            );
-        }
     }
-
+    function statusRank(card, activeFirst) {
+        const status = String(card.getAttribute('data-status') || '').toLowerCase();
+        const imeiValid = card.getAttribute('data-imei-valid') === 'true';
+        // Active-first: active(0), idle(1), IMEI-pending deterministic at end(2).
+        // Idle-first reverses active/idle but keeps IMEI-pending at end.
+        if (!imeiValid) return 2;
+        if (activeFirst) return status === 'active' ? 0 : 1;
+        return status === 'active' ? 1 : 0;
+    }
     if (orbitSortSelect) {
         orbitSortSelect.addEventListener('change', applyOrbitSort);
-    }
-
-    if (orbitSortDir) {
-        orbitSortDir.addEventListener('click', () => {
-            orbitSortDir.dataset.direction = orbitSortDir.dataset.direction === 'desc'
-                ? 'asc'
-                : 'desc';
-            applyOrbitSort();
-        });
     }
 
     // 2. Package Details Modal
@@ -1149,6 +1218,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!backdrop) return;
         backdrop.classList.remove('open');
         backdrop.setAttribute('aria-hidden', 'true');
+        restoreFocus();
     }
 
     if (closeBtn) {
@@ -1162,12 +1232,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && backdrop && backdrop.classList.contains('open')) {
-            closeModal();
-        }
+        if (e.key !== 'Escape') return;
+        const top = getTopOpenModal();
+        if (top === deleteModal) closeDeleteModal();
+        else if (top === editModal) closeEditModal();
+        else if (top === backdrop) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        const top = getTopOpenModal();
+        if (top) trapFocus(e, top);
     });
 
     function openModalForButton(btn) {
+        dialogOpener = document.activeElement;
+        pushModal(backdrop);
         const room = btn.getAttribute('data-room');
         const phone = btn.getAttribute('data-phone');
         const ssid = btn.getAttribute('data-ssid');
@@ -1216,6 +1295,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         backdrop.classList.add('open');
         backdrop.setAttribute('aria-hidden', 'false');
+        const _packageFocusables = getFocusable(backdrop);
+        if (_packageFocusables.length) _packageFocusables[0].focus();
     }
 
     // Delegated click handler on the grid container for modal detail buttons
@@ -1319,6 +1400,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openEditModal(btn) {
+        dialogOpener = document.activeElement;
+        pushModal(editModal);
         setError(editErrorEl, '');
         if (btn) {
             editingOriginalNo = parseInt(btn.getAttribute('data-no'), 10);
@@ -1342,6 +1425,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openDeleteModal(no, location) {
+        dialogOpener = document.activeElement;
+        pushModal(deleteModal);
         setError(deleteErrorEl, '');
         pendingDeleteNo = no;
         if (deleteMessageEl) {
@@ -1349,16 +1434,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 + 'A timestamped backup is kept before the file is rewritten.';
         }
         toggleModal(deleteModal, true);
+        const _deleteFocusables = getFocusable(deleteModal);
+        if (_deleteFocusables.length) _deleteFocusables[0].focus();
     }
 
     function closeEditModal() {
         toggleModal(editModal, false);
         editingOriginalNo = null;
+        restoreFocus();
     }
 
     function closeDeleteModal() {
         toggleModal(deleteModal, false);
         pendingDeleteNo = null;
+        restoreFocus();
     }
 
     function readFormPayload() {
@@ -1509,15 +1598,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (editModal && editModal.classList.contains('open')) {
-            closeEditModal();
-        } else if (deleteModal && deleteModal.classList.contains('open')) {
-            closeDeleteModal();
-        }
-    });
-
     // 4. Auto-refresh & Countdown (Phase 40)
         const ORBIT_POLL_SECONDS = 300;
     let orbitSecondsLeft = ORBIT_POLL_SECONDS;
@@ -1556,15 +1636,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            // Update filter pill counts
-            if (data.stats) {
-                const pAll = document.getElementById('pill-filter-all');
-                const pActive = document.getElementById('pill-filter-active');
-                const pIdle = document.getElementById('pill-filter-idle');
-
-                if (pAll) pAll.textContent = `All Modems (${data.stats.all})`;
-                if (pActive) pActive.textContent = `Active in Room (${data.stats.active})`;
-                if (pIdle) pIdle.textContent = `Idle / Spare (${data.stats.idle})`;
+            // Update filter pill counts from the fresh modem payload so a quota
+            // crossing zero moves the modem between Has Quota and No Quota.
+            const pAll = document.getElementById('pill-filter-all');
+            const pHas = document.getElementById('pill-filter-has-quota');
+            const pNo = document.getElementById('pill-filter-no-quota');
+            if (pAll && data.stats) pAll.textContent = `All Modems (${data.stats.all})`;
+            if (data.modems) {
+                const hasCount = data.modems.filter(m => (Number(m.total_remaining_gb) || 0) > 0).length;
+                const noCount = data.modems.length - hasCount;
+                if (pHas) pHas.textContent = `Has Quota (${hasCount})`;
+                if (pNo) pNo.textContent = `No Quota (${noCount})`;
             }
 
             // Update Cards in DOM
@@ -1597,9 +1679,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     const pctNum = parseFloat(pct);
                     const fillColor = pctNum >= 30 ? 'green' : (pctNum >= 10 ? 'amber' : 'red');
                     const pctColor = pctNum >= 30 ? '#10B981' : (pctNum >= 10 ? '#F59E0B' : '#EF4444');
+                    const hasQuota = (Number(rem) || 0) > 0;
                     const isVisible = (activeFilter === 'all') ||
-                        (activeFilter === 'active' && target.status.toLowerCase() === 'active') ||
-                        (activeFilter === 'idle' && target.status.toLowerCase() === 'idle');
+                        (activeFilter === 'has-quota' && hasQuota) ||
+                        (activeFilter === 'no-quota' && !hasQuota);
                     const displayStyle = isVisible ? '' : 'style="display: none;"';
 
                     let statusBadge = '';
@@ -1716,8 +1799,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }).join('');
 
                 // The poll replaced the grid contents, so the operator's chosen
-                // sort has to be re-applied or the cards silently snap back to
-                // catalog order every refresh.
+                // filter and sort have to be re-applied or the cards silently
+                // snap back to catalog order every refresh.
+                applyActiveFilter();
                 applyOrbitSort();
             }
         } catch (err) {

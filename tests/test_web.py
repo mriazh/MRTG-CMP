@@ -472,7 +472,8 @@ def test_orbit_route_renders_dashboard(client_with_db: TestClient) -> None:
     assert "Telkomsel Orbit" in resp.text
     assert "orbit-card" in resp.text
     assert "All Modems" in resp.text
-    assert "Active in Room" in resp.text
+    assert "Has Quota" in resp.text
+    assert "No Quota" in resp.text
 
 def test_dashboard_renders_netcare_section(client_with_db: TestClient) -> None:
     """The unified dashboard renders the Netcare branch grid and filter pills."""
@@ -587,7 +588,7 @@ def test_dashboard_renders_netcare_progress_dialog(client_with_db: TestClient) -
     assert "finishNetcareProgress" in resp.text
     assert "/api/netcare/query" in resp.text
     assert "/api/netcare/status" in resp.text
-    assert "setTimeout(closeNetcareProgress, 1000)" in resp.text
+    assert "netcareProgressDismissToken" in resp.text
 
     # The dialog is polite: hidden until a query starts, and the copy reassures
     # the operator that the page stays usable.
@@ -2497,10 +2498,28 @@ def test_orbit_renders_the_sort_toolbar(client_with_db: TestClient) -> None:
 
     assert resp.status_code == 200
     assert 'id="orbit-sort"' in resp.text
-    assert 'id="orbit-sort-dir"' in resp.text
-    for value in ("location", "modem-no", "quota", "status"):
+    assert 'id="orbit-sort-dir"' not in resp.text
+    for value in (
+        "location-asc",
+        "location-desc",
+        "modem-no-asc",
+        "modem-no-desc",
+        "quota-asc",
+        "quota-desc",
+        "status-asc",
+        "status-desc",
+    ):
         assert f'<option value="{value}"' in resp.text
-    for label in ("Location", "Modem No", "Remaining Quota", "Active Status"):
+    for label in (
+        "Location (A\u2013Z)",
+        "Location (Z\u2013A)",
+        "Modem No (Low to High)",
+        "Modem No (High to Low)",
+        "Remaining Quota (Lowest First)",
+        "Remaining Quota (Highest First)",
+        "Status (Active First)",
+        "Status (Idle First)",
+    ):
         assert label in resp.text
 
 
@@ -2521,10 +2540,10 @@ def test_orbit_quota_sort_puts_the_lowest_remaining_modem_first() -> None:
     script = _orbit_template()
 
     assert "function applyOrbitSort()" in script
-    assert "quota: card => Number(card.getAttribute('data-quota')) || 0," in script
-    # Ascending is the natural direction for quota, so the default order really
-    # is lowest-first rather than merely being labelled that way.
-    assert "orbitSortDir.dataset.direction !== 'desc'" in script
+    assert "quota-asc" in script
+    assert "quota-desc" in script
+    # Explicit sort choices carry their own direction; no generic toggle.
+    assert 'id="orbit-sort-dir"' not in _orbit_template()
 
 
 def test_orbit_sort_reorders_the_grid_instead_of_rebuilding_it() -> None:
@@ -3039,3 +3058,121 @@ def test_summary_strip_reads_up_stale_down(client_with_db: TestClient) -> None:
     assert "Stale</span>" in summary.group(0)
     assert "Down</span>" in summary.group(0)
     assert "Fresh" not in summary.group(0)
+
+
+def test_shared_focus_visible_outline_replaces_audited_suppressions() -> None:
+    """Shared keyboard focus styling must exist and local suppressions must be gone."""
+
+    base = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
+
+    assert re.search(
+        r":focus-visible\s*\{[^}]*outline:\s*2px\s+solid\s+var\(--primary\)",
+        base,
+        re.DOTALL,
+    ), "base.html lacks a shared 2px focus-visible outline"
+    assert "outline-offset: 2px" in base
+
+    for name in (
+        "base.html",
+        "orbit.html",
+        "dashboard.html",
+        "console.html",
+        "logs.html",
+        "login.html",
+    ):
+        template = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+        assert "outline: none" not in template, f"{name} still suppresses focus outlines"
+
+
+def test_orbit_dialogs_trap_and_restore_focus() -> None:
+    """Orbit dialogs must trap Tab focus and restore focus to their opener."""
+
+    script = _orbit_template()
+
+    assert "function trapFocus(" in script, "orbit page lacks a shared focus trap helper"
+    assert "function restoreFocus(" in script, "orbit page lacks a focus restore helper"
+    assert "function getFocusable(" in script, "orbit page lacks a focusable-element helper"
+    assert "modalStack" in script, "orbit page lacks a modal stack"
+    assert "dialogOpenerStack" in script, "orbit page lacks an opener stack"
+    assert "getTopOpenModal" in script, "orbit page lacks topmost modal selection"
+    assert "tabindex" in script, "orbit focus trap lacks a tabindex fallback"
+    assert "aria-hidden" in script, "orbit focusable filter lacks aria-hidden handling"
+    assert "'Tab'" in script, "orbit page does not handle Tab for focus containment"
+    assert "shiftKey" in script, "orbit page does not handle Shift+Tab"
+    assert "dialogOpener = document.activeElement;" in script
+    assert "dialogOpener.focus()" in script
+    for close_id in (
+        "btn-close-modal",
+        "btn-close-orbit-edit",
+        "btn-close-orbit-delete",
+        "btn-cancel-orbit-edit",
+        "btn-cancel-orbit-delete",
+    ):
+        assert close_id in script, f"orbit close action {close_id} is no longer wired"
+
+
+def test_dashboard_dialogs_trap_and_restore_focus() -> None:
+    """Dashboard dialogs must trap Tab focus and restore focus to their opener."""
+
+    script = _dashboard_template()
+
+    assert "function trapFocus(" in script, "dashboard page lacks a shared focus trap helper"
+    assert "function restoreFocus(" in script, "dashboard page lacks a focus restore helper"
+    assert "function getFocusable(" in script, "dashboard page lacks a focusable-element helper"
+    assert "modalStack" in script, "dashboard page lacks a modal stack"
+    assert "dialogOpenerStack" in script, "dashboard page lacks an opener stack"
+    assert "getTopOpenModal" in script, "dashboard page lacks topmost modal selection"
+    assert "tabindex" in script, "dashboard focus trap lacks a tabindex fallback"
+    assert "aria-hidden" in script, "dashboard focusable filter lacks aria-hidden handling"
+    assert "dialogOpener" in script, "dashboard page does not track the dialog opener"
+    assert "'Tab'" in script, "dashboard page does not handle Tab for focus containment"
+    assert "shiftKey" in script, "dashboard page does not handle Shift+Tab"
+    assert "dialogOpener = document.activeElement;" in script
+    assert "dialogOpener.focus()" in script
+    for close_id in (
+        "netcare-modal-close",
+        "netcare-edit-modal-close",
+        "netcare-delete-modal-close",
+        "netcare-progress-cancel",
+        "netcare-progress-dismiss",
+        "matrix-close-btn",
+        "matrix-cancel-btn",
+    ):
+        assert close_id in script, f"dashboard close action {close_id} is no longer wired"
+
+def test_orbit_dialogs_single_escape_and_tab_listeners() -> None:
+    """Orbit must register exactly one document Escape and one document Tab listener."""
+    script = _orbit_template()
+    # Count occurrences of keydown Escape document listeners by marker.
+    escape_listeners = script.count("if (e.key !== 'Escape') return;")
+    tab_listeners = script.count("if (e.key !== 'Tab') return;")
+    assert escape_listeners == 1, f"expected 1 Orbit Escape listener, got {escape_listeners}"
+    assert tab_listeners == 1, f"expected 1 Orbit Tab listener, got {tab_listeners}"
+    assert "getTopOpenModal()" in script
+
+
+def test_dashboard_stale_escape_handlers_route_through_top_open_modal() -> None:
+    """Dashboard stale matrix/netcare Escape handlers must close only their exact modal."""
+    script = _dashboard_template()
+    # The two stale handlers must guard on getTopOpenModal() equality.
+    stale_matrix = (
+        "if (e.key === 'Escape' && modalBackdrop && "
+        "modalBackdrop.classList.contains('open'))"
+    )
+    stale_netcare = (
+        "if (event.key === 'Escape' && netcareModal.classList.contains('open'))"
+    )
+    assert stale_matrix not in script
+    assert stale_netcare not in script
+    assert "getTopOpenModal()" in script
+
+
+def test_dashboard_guarded_edit_close_after_delete() -> None:
+    """Confirm-delete success must only close edit modal if it remains open."""
+    script = _dashboard_template()
+    needle = (
+        "closeDeleteModal();\n"
+        "                    if (netcareEditModal && netcareEditModal.classList.contains('open')) "
+        "closeEditModal();"
+    )
+    assert needle in script

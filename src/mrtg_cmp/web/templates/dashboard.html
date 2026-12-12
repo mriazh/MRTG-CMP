@@ -205,7 +205,6 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
     font-size: 0.82rem;
     border: 1px solid var(--border-color);
     border-radius: 4px;
-    outline: none;
     background: var(--input-bg);
     color: var(--text-main);
     font-family: monospace;
@@ -530,7 +529,6 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
     border-radius: 4px;
     background: #FFFFFF;
     color: #344054;
-    outline: none;
 }
 
 .section-divider {
@@ -698,7 +696,6 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
 
 .netcare-sort-select:focus {
     border-color: var(--primary-light);
-    outline: none;
 }
 
 /* The degraded shortcut is the only quick filter that is not a service, so it
@@ -969,7 +966,6 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
 #netcare-edit-form input:focus,
 #netcare-edit-form select:focus {
     border-color: var(--primary);
-    outline: none;
 }
 
 #netcare-edit-form label {
@@ -1016,7 +1012,6 @@ vendored under /static/leaflet so an air-gapped deployment never reaches a CDN. 
     font-size: 0.82rem;
     border: 1px solid var(--border-color);
     border-radius: 4px;
-    outline: none;
     background: var(--input-bg);
     color: var(--text-main);
     font-family: monospace;
@@ -1887,6 +1882,68 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        let dialogOpener = null;
+        const modalStack = [];
+        const dialogOpenerStack = [];
+        function pushModal(modal) {
+            modalStack.push(modal);
+            dialogOpenerStack.push(document.activeElement);
+        }
+        function getTopOpenModal() {
+            for (let i = modalStack.length - 1; i >= 0; i--) {
+                const candidate = modalStack[i];
+                if (candidate && candidate.classList && candidate.classList.contains('open')) return candidate;
+            }
+            if (netcareDeleteModal && netcareDeleteModal.classList && netcareDeleteModal.classList.contains('open')) return netcareDeleteModal;
+            if (netcareEditModal && netcareEditModal.classList && netcareEditModal.classList.contains('open')) return netcareEditModal;
+            if (netcareModal && netcareModal.classList && netcareModal.classList.contains('open')) return netcareModal;
+            if (netcareProgressBackdrop && netcareProgressBackdrop.classList && netcareProgressBackdrop.classList.contains('open')) return netcareProgressBackdrop;
+            if (modalBackdrop && modalBackdrop.classList && modalBackdrop.classList.contains('open')) return modalBackdrop;
+            return null;
+        }
+        function getFocusable(container) {
+            if (!container) return [];
+            return Array.from(container.querySelectorAll('a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])'))
+                .filter(el => !el.disabled && el.type !== 'hidden' && el.getAttribute('aria-hidden') !== 'true');
+        }
+        function trapFocus(event, container) {
+            let focusable = getFocusable(container);
+            if (!focusable.length) {
+                if (container && !container.hasAttribute('tabindex')) container.setAttribute('tabindex', '-1');
+                if (container) container.focus();
+                event.preventDefault();
+                return;
+            }
+            if (!focusable.includes(document.activeElement)) {
+                const target = event.shiftKey ? focusable[focusable.length - 1] : focusable[0];
+                target.focus();
+                event.preventDefault();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey) {
+                if (document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                }
+            } else {
+                if (document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        }
+        function restoreFocus() {
+            if (dialogOpenerStack.length) {
+                const opener = dialogOpenerStack.pop();
+                modalStack.pop();
+                if (opener && typeof opener.focus === 'function') opener.focus();
+            } else if (dialogOpener) {
+                dialogOpener.focus();
+                dialogOpener = null;
+            }
+        }
         // 1. Single-Click Full-Day Flatpickr
         const fullDayHidden = document.getElementById('fullday-picker-hidden');
         const fullDayBtn = document.getElementById('btn-fullday-modal');
@@ -2000,6 +2057,8 @@ document.addEventListener('DOMContentLoaded', () => {
         function openMatrixModal(targetId) {
             currentTargetInput = document.getElementById(targetId);
             if (!currentTargetInput) return;
+            dialogOpener = document.activeElement;
+            pushModal(modalBackdrop);
 
             const isStart = targetId === 'start' || targetId === 'netcare-start';
             if (modalLabel) {
@@ -2054,6 +2113,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (modalBackdrop) {
                 modalBackdrop.classList.add('open');
+                const _matrixFocusables = getFocusable(modalBackdrop);
+                if (_matrixFocusables.length) _matrixFocusables[0].focus();
             }
         }
 
@@ -2061,6 +2122,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (modalBackdrop) {
                 modalBackdrop.classList.remove('open');
             }
+            restoreFocus();
         }
 
         function applySelection() {
@@ -2126,9 +2188,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && modalBackdrop && modalBackdrop.classList.contains('open')) {
-                closeMatrixModal();
-            }
+            if (e.key !== 'Escape') return;
+            if (getTopOpenModal() === modalBackdrop) closeMatrixModal();
         });
 
         // Live telemetry poll: 30s. Netcare page auto-refresh: 300s (FR-13.1).
@@ -2397,6 +2458,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function openNetcareModal(card) {
+            dialogOpener = document.activeElement;
+            pushModal(netcareModal);
             activeNetcareCard = card;
             const hasImage = card.dataset.hasImage === 'true';
             document.getElementById('netcare-modal-title').textContent = card.dataset.name;
@@ -2416,11 +2479,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
             document.getElementById('netcare-modal-refresh').dataset.target = card.dataset.target;
             netcareModal.classList.add('open');
+            const _netcareFocusables = getFocusable(netcareModal);
+            if (_netcareFocusables.length) _netcareFocusables[0].focus();
         }
 
         function closeNetcareModal() {
             netcareModal.classList.remove('open');
             activeNetcareCard = null;
+            restoreFocus();
         }
 
         document.querySelectorAll('#netcare-filter-pills .netcare-pill').forEach(pill => {
@@ -2470,9 +2536,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 event.stopPropagation();
                 event.preventDefault();
                 targetToDelete = deleteBtn.dataset.target || '';
+                dialogOpener = document.activeElement;
+                pushModal(netcareDeleteModal);
                 const previewEl = document.getElementById('netcare-delete-target-preview');
                 if (previewEl) previewEl.textContent = `Target: ${deleteBtn.dataset.name || targetToDelete}`;
-                if (netcareDeleteModal) netcareDeleteModal.classList.add('open');
+                if (netcareDeleteModal) {
+                    netcareDeleteModal.classList.add('open');
+                    const _deleteFocusables = getFocusable(netcareDeleteModal);
+                    if (_deleteFocusables.length) _deleteFocusables[0].focus();
+                }
                 return;
             }
             const netcareDeleteBtn = event.target.closest('.btn-netcare-delete');
@@ -2480,9 +2552,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 event.stopPropagation();
                 event.preventDefault();
                 targetToDelete = netcareDeleteBtn.dataset.target || '';
+                dialogOpener = document.activeElement;
+                pushModal(netcareDeleteModal);
                 const previewEl = document.getElementById('netcare-delete-target-preview');
                 if (previewEl) previewEl.textContent = `Target: ${netcareDeleteBtn.dataset.name || targetToDelete}`;
-                if (netcareDeleteModal) netcareDeleteModal.classList.add('open');
+                if (netcareDeleteModal) {
+                    netcareDeleteModal.classList.add('open');
+                    const _deleteFocusables = getFocusable(netcareDeleteModal);
+                    if (_deleteFocusables.length) _deleteFocusables[0].focus();
+                }
                 return;
             }
         });
@@ -2507,9 +2585,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (event.target === netcareModal) closeNetcareModal();
         });
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && netcareModal.classList.contains('open')) {
-                closeNetcareModal();
-            }
+            if (event.key !== 'Escape') return;
+            if (getTopOpenModal() === netcareModal) closeNetcareModal();
         });
 
         // --- Netcare Target Link CRUD Modals & Logic ---
@@ -2538,6 +2615,8 @@ document.addEventListener('DOMContentLoaded', () => {
         let targetToDelete = '';
 
         function openAddModal() {
+            dialogOpener = document.activeElement;
+            pushModal(netcareEditModal);
             document.getElementById('netcare-edit-modal-title').textContent = 'Add New Link';
             document.getElementById('netcare-edit-original-id').value = '';
             document.getElementById('netcare-edit-target').value = '';
@@ -2550,10 +2629,12 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('netcare-edit-longitude').value = '';
             document.getElementById('netcare-edit-ocr').checked = true;
             if (netcareBtnDeleteTrigger) netcareBtnDeleteTrigger.style.display = 'none';
-            if (netcareEditModal) netcareEditModal.classList.add('open');
+            if (netcareEditModal) { netcareEditModal.classList.add('open'); const _editFocusables = getFocusable(netcareEditModal); if (_editFocusables.length) _editFocusables[0].focus(); }
         }
 
         function openEditModal(btnOrCard) {
+            dialogOpener = document.activeElement;
+            pushModal(netcareEditModal);
             document.getElementById('netcare-edit-modal-title').textContent = 'Edit Link';
             const tid = btnOrCard.dataset.target || '';
             document.getElementById('netcare-edit-original-id').value = tid;
@@ -2567,16 +2648,18 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('netcare-edit-longitude').value = btnOrCard.dataset.longitude || '';
             document.getElementById('netcare-edit-ocr').checked = btnOrCard.dataset.ocr !== 'false' && btnOrCard.dataset.ocrEnabled !== 'false';
             if (netcareBtnDeleteTrigger) netcareBtnDeleteTrigger.style.display = 'none';
-            if (netcareEditModal) netcareEditModal.classList.add('open');
+            if (netcareEditModal) { netcareEditModal.classList.add('open'); const _editFocusables = getFocusable(netcareEditModal); if (_editFocusables.length) _editFocusables[0].focus(); }
         }
 
         function closeEditModal() {
             if (netcareEditModal) netcareEditModal.classList.remove('open');
+            restoreFocus();
         }
 
         function closeDeleteModal() {
             if (netcareDeleteModal) netcareDeleteModal.classList.remove('open');
             targetToDelete = '';
+            restoreFocus();
         }
 
         if (btnNetcareAdd) {
@@ -2601,13 +2684,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape') {
-                if (netcareDeleteModal && netcareDeleteModal.classList.contains('open')) {
-                    closeDeleteModal();
-                } else if (netcareEditModal && netcareEditModal.classList.contains('open')) {
-                    closeEditModal();
-                }
-            }
+            if (event.key !== 'Escape') return;
+            const top = getTopOpenModal();
+            if (top === netcareDeleteModal) closeDeleteModal();
+            else if (top === netcareEditModal) closeEditModal();
+            else if (top === netcareModal) closeNetcareModal();
+            else if (top === netcareProgressBackdrop) closeNetcareProgress();
+            else if (top === modalBackdrop) closeMatrixModal();
+        });
+
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Tab') return;
+            const openModal = getTopOpenModal();
+            if (openModal) trapFocus(event, openModal);
         });
 
         if (netcareEditForm) {
@@ -2664,9 +2753,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const originalId = document.getElementById('netcare-edit-original-id').value.trim();
                 if (!originalId) return;
                 targetToDelete = originalId;
+                dialogOpener = document.activeElement;
+                pushModal(netcareDeleteModal);
                 const previewEl = document.getElementById('netcare-delete-target-preview');
                 if (previewEl) previewEl.textContent = `Target: ${targetToDelete}`;
-                if (netcareDeleteModal) netcareDeleteModal.classList.add('open');
+                if (netcareDeleteModal) {
+                    netcareDeleteModal.classList.add('open');
+                    const _deleteFocusables = getFocusable(netcareDeleteModal);
+                    if (_deleteFocusables.length) _deleteFocusables[0].focus();
+                }
             });
         }
 
@@ -2682,7 +2777,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         throw new Error(errData.detail || errData.error || `HTTP ${res.status}`);
                     }
                     closeDeleteModal();
-                    closeEditModal();
+                    if (netcareEditModal && netcareEditModal.classList.contains('open')) closeEditModal();
                     showNetcareToast('Target link deleted successfully');
                     setTimeout(() => window.location.reload(), 500);
                 } catch (err) {
@@ -2735,6 +2830,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let netcarePollTimer = null;
         let netcareTickerTimer = null;
         let netcareElapsed = 0;
+        let netcareProgressDismissToken = 0;
 
         function formatClock(seconds) {
             const value = Math.max(0, Math.round(seconds));
@@ -2774,6 +2870,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function openNetcareProgress() {
+            dialogOpener = document.activeElement;
+            pushModal(netcareProgressBackdrop);
+            netcareProgressDismissToken += 1;
             netcareElapsed = 0;
             netcareProgressSpinner.className = 'netcare-spinner';
             netcareProgressSpinner.textContent = '';
@@ -2785,6 +2884,8 @@ document.addEventListener('DOMContentLoaded', () => {
             setNetcareProgress(0, NETCARE_TOTAL);
             setNetcareElapsed();
             netcareProgressBackdrop.classList.add('open');
+            const _progressFocusables = getFocusable(netcareProgressBackdrop);
+            if (_progressFocusables.length) _progressFocusables[0].focus();
             netcareTickerTimer = setInterval(() => {
                 netcareElapsed += 1;
                 setNetcareElapsed();
@@ -2794,8 +2895,9 @@ document.addEventListener('DOMContentLoaded', () => {
         function closeNetcareProgress() {
             netcareProgressBackdrop.classList.remove('open');
             stopNetcarePolling();
-            netcareJobId = null;
             if (netcareTickerTimer) { clearInterval(netcareTickerTimer); netcareTickerTimer = null; }
+            restoreFocus();
+            netcareJobId = null;
         }
 
         function cancelNetcareQuery() {
@@ -2824,8 +2926,12 @@ document.addEventListener('DOMContentLoaded', () => {
             netcareProgressSub.textContent = message;
             netcareProgressActions.style.display = 'none';
             setNetcareProgress(state === 'done' ? NETCARE_TOTAL : 0, NETCARE_TOTAL);
-            // Auto-dismiss after 1 second (FR-15.3).
-            setTimeout(closeNetcareProgress, 1000);
+            // Auto-dismiss after 1 second (FR-15.3), unless reopened.
+            const dismissToken = ++netcareProgressDismissToken;
+            setTimeout(() => {
+                if (dismissToken !== netcareProgressDismissToken) return;
+                if (netcareProgressBackdrop.classList.contains('open')) closeNetcareProgress();
+            }, 1000);
         }
 
         function pollNetcareStatus() {
@@ -2982,6 +3088,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('netcare-progress-cancel').addEventListener('click', cancelNetcareQuery);
         document.getElementById('netcare-progress-dismiss').addEventListener('click', closeNetcareProgress);
+        if (netcareProgressBackdrop) {
+            netcareProgressBackdrop.addEventListener('click', event => {
+                if (event.target === netcareProgressBackdrop) closeNetcareProgress();
+            });
+        }
 
         markNetcareCachedDay({{ netcare_partitions | tojson }}[0] || '');
 
