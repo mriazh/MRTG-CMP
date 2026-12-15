@@ -272,6 +272,9 @@
             </div>
             <div class="terminal-actions">
                 <span style="font-size: 0.75rem; color: #94A3B8;">Auto-lock in: <span id="inactivity-timer" style="color: #38BDF8; font-weight: 700;">05:00</span></span>
+                <button type="button" id="btn-copy-all" aria-label="Copy all terminal transcript" onclick="copyAllTerminal()" style="padding: 0.2rem 0.55rem; font-size: 0.75rem; background: #334155; border-color: #475467; color: #F8FAFC; cursor: pointer;">
+                    Copy All
+                </button>
                 <button type="button" class="btn btn-secondary" onclick="handleConsoleLogout()" style="padding: 0.2rem 0.55rem; font-size: 0.75rem; background: #334155; border-color: #475467; color: #F8FAFC;">
                     Disconnect
                 </button>
@@ -1045,6 +1048,77 @@ Console Bridge active via RouterOS API. Press TAB for autocomplete or type /help
         outDiv.textContent = text;
         screen.appendChild(outDiv);
         screen.scrollTop = screen.scrollHeight;
+    }
+
+
+
+
+    let copyFeedbackTimer = null;
+    let lastCopyButtonText = 'Copy All';
+
+    function getTerminalTranscriptText() {
+        const screen = document.getElementById('terminal-screen');
+        if (!screen) return '';
+        return Array.from(screen.children)
+            .map(el => el.textContent || '')
+            .filter(Boolean)
+            .join('\n');
+    }
+
+    function legacyCopy(text) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '0';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch (e) {
+            ok = false;
+        }
+        document.body.removeChild(textarea);
+        return ok;
+    }
+
+    async function copyTextToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (e) {
+                // Fall through to the execCommand path on HTTP LAN/VPN hosts.
+            }
+        }
+        return legacyCopy(text);
+    }
+
+    function showCopyFeedback(text, success) {
+        const btn = document.getElementById('btn-copy-all');
+        if (!btn) return;
+        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+        btn.textContent = text;
+        copyFeedbackTimer = setTimeout(() => {
+            btn.textContent = lastCopyButtonText;
+            copyFeedbackTimer = null;
+        }, 2000);
+    }
+
+    async function copyAllTerminal() {
+        const text = getTerminalTranscriptText();
+        if (!text.trim()) {
+            showCopyFeedback('Nothing to copy', false);
+            return;
+        }
+        try {
+            const ok = await copyTextToClipboard(text);
+            showCopyFeedback(ok ? 'Copied!' : 'Copy failed', ok);
+        } catch (e) {
+            showCopyFeedback('Copy failed', false);
+        }
     }
 
     function escapeHtml(str) {

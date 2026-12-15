@@ -559,3 +559,43 @@ def test_console_template_wide_output_does_not_wrap() -> None:
         rules = block(selector)
         assert "white-space: pre-wrap" in rules
         assert "word-break: break-word" in rules
+
+def test_console_template_has_copy_all_button() -> None:
+    """Copy All sits in the topbar next to Disconnect with an accessible label."""
+    from pathlib import Path
+
+    template = (
+        Path(__file__).resolve().parents[1] / "src/mrtg_cmp/web/templates/console.html"
+    ).read_text()
+
+    actions_start = template.index('class="terminal-actions"')
+    actions_end = template.index("</div>", actions_start)
+    actions = template[actions_start:actions_end]
+
+    assert 'id="btn-copy-all"' in actions
+    assert "Copy All" in actions
+    assert "Disconnect" in actions
+    assert actions.index("btn-copy-all") < actions.index("Disconnect")
+    assert 'aria-label="Copy all terminal transcript"' in actions
+    assert "cursor: pointer" in actions
+    assert "outline: none" not in template
+
+
+def test_console_copy_all_extraction_and_feedback() -> None:
+    """The script copies every #terminal-screen child except the input row."""
+    from pathlib import Path
+
+    template = (
+        Path(__file__).resolve().parents[1] / "src/mrtg_cmp/web/templates/console.html"
+    ).read_text()
+
+    assert "getTerminalTranscriptText" in template
+    assert "Array.from(screen.children)" in template
+    assert "el.textContent || ''" in template
+    assert ".filter(Boolean)\n            .join('\\n')" in template
+    assert "execCommand('copy')" in template
+    assert "window.isSecureContext" in template
+    assert "Nothing to copy" in template
+    assert "Copied!" in template
+    assert "Copy failed" in template
+    assert "clearTimeout" in template
