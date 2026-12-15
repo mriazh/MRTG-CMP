@@ -572,6 +572,7 @@ def test_console_template_has_copy_all_button() -> None:
     actions_end = template.index("</div>", actions_start)
     actions = template[actions_start:actions_end]
 
+    assert 'class="btn btn-secondary"' in actions
     assert 'id="btn-copy-all"' in actions
     assert "Copy All" in actions
     assert "Disconnect" in actions
