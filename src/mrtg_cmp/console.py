@@ -149,16 +149,38 @@ class ConsoleSessionManager:
 console_manager = ConsoleSessionManager()
 
 
+def _union_keys(items: list[dict[str, Any]]) -> list[str]:
+    seen: dict[str, None] = {}
+    for item in items:
+        for key in item:
+            seen.setdefault(key, None)
+    return list(seen)
+
+
+def _format_table(items: list[dict[str, Any]], cols: list[str]) -> str:
+    widths: dict[str, int] = {}
+    for c in cols:
+        header_len = len(c)
+        max_val_len = max((len(str(item.get(c, ""))) for item in items), default=0)
+        widths[c] = max(header_len, min(max_val_len, 40))
+    header_line = " ".join(f"{c.upper():<{widths[c]}}" for c in cols)
+    separator = " ".join("-" * widths[c] for c in cols)
+    lines = [header_line, separator]
+    for item in items:
+        row_parts = []
+        for c in cols:
+            val_str = str(item.get(c, ""))
+            if len(val_str) > widths[c]:
+                val_str = val_str[: widths[c] - 2] + ".."
+            row_parts.append(f"{val_str:<{widths[c]}}")
+        lines.append(" ".join(row_parts))
+    return "\n".join(lines)
+
+
 def format_tabular_output(items: list[dict[str, Any]]) -> str:
     """Format a list of dictionary records into clean aligned monospace text."""
     if not items:
         return "(no items found)"
-
-    # Print/list results remain table-shaped regardless of row count; actual
-    # object commands call format_key_value_output() directly.
-
-    # Determine columns in preferred order
-    # Priority columns first, then others
     keys_order = [
         "id",
         "flags",
@@ -168,6 +190,9 @@ def format_tabular_output(items: list[dict[str, Any]]) -> str:
         "interface",
         "type",
         "mtu",
+        "actual-mtu",
+        "l2mtu",
+        "mac-address",
         "running",
         "disabled",
         "comment",
@@ -181,38 +206,133 @@ def format_tabular_output(items: list[dict[str, Any]]) -> str:
         "ttl",
         "time",
     ]
-
-    all_keys = list(items[0].keys())
-    # Sort keys by preferred order or alphabetical
-    def sort_key(k: str) -> int:
-        return keys_order.index(k) if k in keys_order else 100
-
-    cols = sorted(all_keys, key=sort_key)
-    # Hide noisy internal fields unless they are the only ones
+    all_keys = _union_keys(items)
+    cols = sorted(all_keys, key=lambda k: keys_order.index(k) if k in keys_order else 100)
     cols = [c for c in cols if c not in (".id", "invalid")] or all_keys
+    return _format_table(items, cols)
 
-    # Calculate column widths
-    widths: dict[str, int] = {}
-    for c in cols:
-        header_len = len(c)
-        max_val_len = max(len(str(item.get(c, ""))) for item in items)
-        widths[c] = max(header_len, min(max_val_len, 40))
 
-    # Build Header
-    header_line = " ".join(f"{c.upper():<{widths[c]}}" for c in cols)
-    separator = " ".join("-" * widths[c] for c in cols)
+def format_detail_output(items: list[dict[str, Any]]) -> str:
+    """Format records as RouterOS ``print detail`` vertical blocks."""
+    if not items:
+        return "(no items found)"
+    blocks: list[str] = []
+    for idx, item in enumerate(items):
+        visible = {k: v for k, v in item.items() if k not in (".id", "invalid")}
+        if not visible:
+            visible = dict(item)
+        if not visible:
+            blocks.append(f"[{idx}]")
+            continue
+        max_k = max(len(str(k)) for k in visible)
+        lines = [f"[{idx}]"]
+        lines.extend(f"{str(k):>{max_k}}: {str(v)}" for k, v in visible.items())
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
-    lines = [header_line, separator]
-    for item in items:
-        row_parts = []
-        for c in cols:
-            val_str = str(item.get(c, ""))
-            if len(val_str) > widths[c]:
-                val_str = val_str[: widths[c] - 2] + ".."
-            row_parts.append(f"{val_str:<{widths[c]}}")
-        lines.append(" ".join(row_parts))
+_SUMMARY_COLUMNS: dict[str, list[str]] = {
+    "/interface": [
+        "id",
+        "flags",
+        "name",
+        "type",
+        "mtu",
+        "actual-mtu",
+        "l2mtu",
+        "mac-address",
+        "running",
+        "disabled",
+        "comment",
+    ],
+    "/interface/ethernet": [
+        "id",
+        "flags",
+        "name",
+        "type",
+        "mtu",
+        "actual-mtu",
+        "l2mtu",
+        "mac-address",
+        "running",
+        "disabled",
+        "comment",
+    ],
+    "/ip/firewall/filter": [
+        "id",
+        "flags",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "in-interface",
+        "out-interface",
+        "comment",
+        "disabled",
+    ],
+    "/ip/firewall/nat": [
+        "id",
+        "flags",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "in-interface",
+        "out-interface",
+        "to-addresses",
+        "to-ports",
+        "comment",
+        "disabled",
+    ],
+    "/ip/firewall/mangle": [
+        "id",
+        "flags",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "in-interface",
+        "out-interface",
+        "new-packet-mark",
+        "comment",
+        "disabled",
+    ],
+    "/ip/route": [
+        "id",
+        "distance",
+        "dst-address",
+        "gateway",
+        "active",
+        "dynamic",
+        "disabled",
+        "comment",
+    ],
+    "/ip/dhcp-server/lease": [
+        "id",
+        "address",
+        "mac-address",
+        "host-name",
+        "interface",
+        "dynamic",
+        "blocked",
+        "disabled",
+        "comment",
+    ],
+}
 
-    return "\n".join(lines)
+
+def _summary_columns(resource_path: str, all_keys: list[str]) -> list[str] | None:
+    """Concise RouterOS CLI summary columns for wide noisy rows, else None."""
+    if len(all_keys) <= 8:
+        return None
+    preferred = _SUMMARY_COLUMNS.get(resource_path)
+    if not preferred:
+        return None
+    present = [c for c in preferred if c in all_keys]
+    return present or None
+
 
 
 def format_key_value_output(data: dict[str, Any]) -> str:
@@ -549,12 +669,14 @@ def execute_routeros_command(
             # Query resource
             resource = client.get_resource(resource_path)
             res = resource.get(**args_dict)
+            is_detail = any(t.strip("/").lower() == "detail" for t in tokens if "=" not in t)
             if isinstance(res, list):
                 # Actual single-object commands keep native vertical output.
                 if (
                     len(res) == 1
                     and isinstance(res[0], dict)
-                    and resource_path in (
+                    and resource_path
+                    in (
                         "/system/resource",
                         "/system/identity",
                         "/system/routerboard",
@@ -562,6 +684,12 @@ def execute_routeros_command(
                 ):
                     filtered = {k: v for k, v in res[0].items() if k not in (".id", "invalid")}
                     return True, format_key_value_output(filtered)
+                if is_detail:
+                    return True, format_detail_output(res)
+                if action_verb == "print" and res:
+                    summary = _summary_columns(resource_path, _union_keys(res))
+                    if summary:
+                        return True, _format_table(res, summary)
                 return True, format_tabular_output(res)
             elif isinstance(res, dict):
                 filtered = {k: v for k, v in res.items() if k not in (".id", "invalid")}
