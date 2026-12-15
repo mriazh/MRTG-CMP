@@ -11,6 +11,7 @@ from mrtg_cmp.console import (
     ConsoleSession,
     ConsoleSessionManager,
     execute_routeros_command,
+    format_detail_output,
     format_key_value_output,
     format_tabular_output,
     resolve_command_tokens,
@@ -419,3 +420,142 @@ def test_interface_print_detail_still_parses() -> None:
     assert path == "/interface"
     assert verb == "print"
     assert args == {}
+
+
+def _session() -> ConsoleSession:
+    now = time.time()
+    return ConsoleSession(
+        token="tok",
+        username="admin",
+        password="pwd",
+        host="127.0.0.1",
+        port=8728,
+        identity="Test",
+        created_at=now,
+        last_active=now,
+    )
+
+
+def _execute(cmd: str, payload: object) -> tuple[bool, str]:
+    mock_resource = MagicMock()
+    mock_resource.get.return_value = payload
+    mock_client = MagicMock()
+    mock_client.get_resource.return_value = mock_resource
+    with patch("routeros_api.RouterOsApiPool") as mock_pool_cls:
+        mock_pool = MagicMock()
+        mock_pool.get_api.return_value = mock_client
+        mock_pool_cls.return_value = mock_pool
+        return execute_routeros_command(_session(), cmd)
+
+
+def test_format_detail_output_empty() -> None:
+    assert format_detail_output([]) == "(no items found)"
+
+
+def test_format_detail_output_vertical_blocks() -> None:
+    out = format_detail_output(
+        [
+            {".id": "*1", "invalid": "false", "name": "ether1", "mac-address": "AA:BB"},
+            {"name": "ether2", "mtu": "1500"},
+        ]
+    )
+    assert out.startswith("[0]")
+    assert "\n\n[1]" in out
+    assert "name: ether1" in out or "name:" in out and "ether1" in out
+    assert "ether2" in out
+    assert ".id" not in out.split("\n\n")[0]
+    assert "invalid" not in out.split("\n\n")[0]
+
+
+def test_format_detail_output_only_internal_keys_still_shown() -> None:
+    out = format_detail_output([{".id": "*1", "invalid": "false"}])
+    assert ".id" in out
+    assert "*1" in out
+
+
+def test_format_tabular_output_union_of_keys_across_rows() -> None:
+    out = format_tabular_output([{"name": "ether1"}, {"name": "ether2", "comment": "uplink"}])
+    assert "COMMENT" in out.splitlines()[0]
+    assert "uplink" in out
+
+
+def test_execute_print_detail_uses_vertical_blocks() -> None:
+    ok, out = _execute(
+        "/interface print detail",
+        [
+            {"name": "ether1", "mac-address": "AA:BB", "comment": "wan"},
+            {"name": "ether2", "mac-address": "CC:DD", "comment": "lan"},
+        ],
+    )
+    assert ok is True
+    assert "[0]" in out
+    assert "[1]" in out
+    assert "ether1" in out
+    assert "wan" in out
+
+
+def test_execute_interface_print_wide_payload_uses_summary_columns() -> None:
+    row = {
+        ".id": "*1",
+        "flags": "X",
+        "name": "ether1",
+        "type": "ether",
+        "mtu": "1500",
+        "actual-mtu": "1500",
+        "l2mtu": "1580",
+        "mac-address": "AA:BB:CC:DD:EE:FF",
+        "running": "true",
+        "disabled": "false",
+        "comment": "uplink",
+    }
+    for i in range(13):
+        row[f"noisy-{i}"] = f"noisy-value-{i}"
+    assert len(row) == 24
+    ok, out = _execute("/interface print", [row])
+    assert ok is True
+    assert "ACTUAL-MTU" in out.splitlines()[0]
+    assert "MAC-ADDRESS" in out.splitlines()[0]
+    assert "ether1" in out
+    assert "noisy-value-0" not in out
+    assert "NOISY-0" not in out.splitlines()[0]
+
+
+def test_execute_interface_print_small_payload_untouched() -> None:
+    ok, out = _execute("/interface print", [{"name": "ether1", "custom-field": "keepme"}])
+    assert ok is True
+    assert "CUSTOM-FIELD" in out.splitlines()[0]
+    assert "keepme" in out
+
+
+def test_execute_wide_payload_other_path_untouched() -> None:
+    row = {f"field-{i}": f"value-{i}" for i in range(12)}
+    row["name"] = "ether1"
+    ok, out = _execute("/ip address print", [row])
+    assert ok is True
+    assert "FIELD-0" in out.splitlines()[0]
+
+
+def test_console_template_wide_output_does_not_wrap() -> None:
+    import re
+    from pathlib import Path
+
+    template = (
+        Path(__file__).resolve().parents[1] / "src/mrtg_cmp/web/templates/console.html"
+    ).read_text()
+
+    def block(selector: str) -> str:
+        m = re.search(rf"{re.escape(selector)}\s*\{{([^}}]*)\}}", template)
+        assert m is not None, selector
+        return m.group(1)
+
+    screen = block(".terminal-screen")
+    assert "overflow-x: auto" in screen
+    assert "break-all" not in screen
+    output = block(".terminal-output-text")
+    assert "white-space: pre;" in output
+    assert "overflow-x: auto" in output
+    assert "break-all" not in output
+    for selector in (".terminal-banner", ".terminal-cmd-echo", ".terminal-output-error"):
+        rules = block(selector)
+        assert "white-space: pre-wrap" in rules
+        assert "word-break: break-word" in rules
