@@ -1776,14 +1776,6 @@ document.addEventListener('DOMContentLoaded', () => {
             .replace(/"/g, '&quot;');
     }
 
-    // Operator-facing wording for a raw Netcare status. The raw value stays on
-    // the card's data-status, which the filters and the sort keep reading.
-    function netcareStatusLabel(status) {
-        if (status === 'ok') return 'Up';
-        if (status === 'stale' || status === 'pending') return 'Stale';
-        return 'Down';
-    }
-
     function buildPopup(marker) {
         // Marker fields come from operator-entered catalog rows, so they are
         // escaped before landing in popup HTML rather than trusted as markup.
@@ -1881,6 +1873,16 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 <script>
+    // Operator-facing wording for a raw Netcare status. Declared here, in the
+    // same script block as the Netcare modal opener, so both share one scope;
+    // the map block cannot see a binding inside its own DOMContentLoaded
+    // callback. The raw value stays on the card's data-status.
+    function netcareStatusLabel(status) {
+        if (status === 'ok') return 'Up';
+        if (status === 'stale' || status === 'pending') return 'Stale';
+        return 'Down';
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         let dialogOpener = null;
         const modalStack = [];

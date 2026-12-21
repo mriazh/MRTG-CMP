@@ -3044,13 +3044,47 @@ def test_netcare_refresh_relabels_badges_and_modal() -> None:
     assert "netcareStatusLabel(card.dataset.status)" in modal.group(1)
 
 
+def test_netcare_status_helper_is_reachable_from_the_modal_script() -> None:
+    """Root-cause guard: openNetcareModal calls netcareStatusLabel, so the
+    helper must be declared in the opener's own script block.
+
+    netcareStatusLabel is used to render card badges inside the Leaflet map
+    script block's DOMContentLoaded callback, where it is function-local. The
+    opener lives in a separate later DOMContentLoaded block and cannot see it,
+    which raises a ReferenceError mid-open and leaves the modal without .open.
+    """
+
+    template = _dashboard_template()
+
+    assert len(re.findall(r"function netcareStatusLabel", template)) == 1
+    assert len(re.findall(r"netcareStatusLabel\s*=\s*function", template)) == 0
+
+    # The helper must be declared in the same script block as the opener, at a
+    # scope the opener can see. A declaration inside another block's callback
+    # (or a nested function) is not visible to openNetcareModal.
+    blocks = re.findall(r"<script[^>]*>(.*?)</script>", template, re.DOTALL)
+    opener_blocks = [block for block in blocks if "function openNetcareModal(card)" in block]
+    assert len(opener_blocks) == 1, "openNetcareModal must be defined in one script block"
+    assert "function netcareStatusLabel" in opener_blocks[0], (
+        "netcareStatusLabel must be declared in the opener's script block so the "
+        "opener can call it; a declaration inside another block's callback is not "
+        "visible to openNetcareModal"
+    )
+
+    opener = re.search(
+        r"function openNetcareModal\(card\) \{(.*?)\n        \}", template, re.DOTALL
+    )
+    assert opener, "the modal opener no longer matches the expected structure"
+    assert "netcareStatusLabel(card.dataset.status)" in opener.group(1)
+
+
 def test_summary_strip_reads_up_stale_down(client_with_db: TestClient) -> None:
     """The strip keeps its fresh/stale/down keys; only the rendered wording changed."""
-
     login_resp = client_with_db.post("/login", data={"username": "admin", "password": "admin123"})
-    page = client_with_db.get("/", cookies=login_resp.cookies)
 
+    page = client_with_db.get("/", cookies=login_resp.cookies)
     assert page.status_code == 200
+
     summary = re.search(r'<div class="noc-summary-strip".*?</div>', page.text, re.DOTALL)
     assert summary, "the NOC summary strip is missing"
     assert "{{" not in summary.group(0)
