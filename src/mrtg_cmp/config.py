@@ -131,6 +131,8 @@ class Settings(BaseSettings):
     wa_gateway_url: str = "http://localhost:3000"
     wa_device_id: str | None = None
     wa_target_jid: str | None = None
+    wa_auth_username: str | None = None
+    wa_auth_password: str | None = None
     wa_fail_threshold: int = 2
 
     # TelkomCare Netcare scraper
