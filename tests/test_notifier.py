@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+from mrtg_cmp import config
 from mrtg_cmp.notifier import (
     SCENARIO_DEBIAN_NET_DOWN,
     SCENARIO_MIKROTIK_OFFLINE,
@@ -162,13 +163,13 @@ def test_format_resolved_alert_isp_outage() -> None:
     assert "TRANSIENT ISP" in msg
 
 
-def test_send_whatsapp_message_disabled_by_default() -> None:
+def test_send_whatsapp_message_disabled_by_default(monkeypatch) -> None:
     """send_whatsapp_message returns False when wa_alert_enabled is False and no override."""
     with patch("mrtg_cmp.config.settings.wa_alert_enabled", False):
         assert send_whatsapp_message("test", target_jid=None) is False
 
 
-def test_send_whatsapp_message_success_mocked() -> None:
+def test_send_whatsapp_message_success_mocked(monkeypatch) -> None:
     """send_whatsapp_message dispatches HTTP POST and handles 200 response."""
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -177,10 +178,60 @@ def test_send_whatsapp_message_success_mocked() -> None:
         patch("mrtg_cmp.config.settings.wa_alert_enabled", True),
         patch("mrtg_cmp.config.settings.wa_gateway_url", "http://localhost:3000"),
         patch("mrtg_cmp.config.settings.wa_target_jid", "123@g.us"),
+        patch("mrtg_cmp.config.settings.wa_auth_username", "test_user"),
+        patch("mrtg_cmp.config.settings.wa_auth_password", "test_password"),
         patch("httpx.Client.post", return_value=mock_resp),
     ):
         result = send_whatsapp_message("Test Alert Message")
         assert result is True
+
+
+def _enable_auth(monkeypatch, *, credentials: tuple[str, str] | None):
+    """Enable WhatsApp alerts with optional credentials, masked in assertions."""
+    monkeypatch.setattr(config.settings, "wa_alert_enabled", True)
+    monkeypatch.setattr(config.settings, "wa_gateway_url", "http://localhost:3000")
+    monkeypatch.setattr(config.settings, "wa_device_id", "TEST-DEVICE")
+    monkeypatch.setattr(config.settings, "wa_target_jid", "123@g.us")
+    monkeypatch.setattr(config.settings, "wa_auth_username", None)
+    monkeypatch.setattr(config.settings, "wa_auth_password", None)
+    if credentials is not None:
+        monkeypatch.setattr(config.settings, "wa_auth_username", credentials[0])
+        monkeypatch.setattr(config.settings, "wa_auth_password", credentials[1])
+
+
+def _captured(monkeypatch, *, credentials: tuple[str, str] | None):
+    """Enable alerts and return a mock of the outgoing POST."""
+    _enable_auth(monkeypatch, credentials=credentials)
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    return patch("httpx.Client.post", return_value=mock_resp)
+
+
+def test_send_whatsapp_message_without_credentials_fails_closed(monkeypatch) -> None:
+    """Enabled notifications without either credential make no request."""
+    with _captured(monkeypatch, credentials=None) as post_mock:
+        assert send_whatsapp_message("Test Alert Message") is False
+    post_mock.assert_not_called()
+
+
+def test_send_whatsapp_message_with_username_only_fails_closed(monkeypatch) -> None:
+    """A username alone is not enough; the request is skipped."""
+    _enable_auth(monkeypatch, credentials=("test_user", None))
+    with patch("httpx.Client.post") as post:
+        assert send_whatsapp_message("Test Alert Message") is False
+    post.assert_not_called()
+
+
+def test_send_whatsapp_message_preserves_payload_and_headers(monkeypatch) -> None:
+    """Basic Auth does not alter the JSON payload or existing headers."""
+    with _captured(monkeypatch, credentials=("test_user", "test_password")) as post_mock:
+        assert send_whatsapp_message("Test Alert Message") is True
+    kwargs = post_mock.call_args.kwargs
+    assert kwargs["json"] == {"phone": "123@g.us", "message": "Test Alert Message"}
+    assert kwargs["headers"] == {
+        "Content-Type": "application/json",
+        "X-Device-Id": "TEST-DEVICE",
+    }
 
 
 def test_format_startup_and_shutdown_notices() -> None:
@@ -241,5 +292,3 @@ def test_format_power_and_network_restored_notices() -> None:
     assert "[NETWORK RESTORED]" in net_msg
     assert "OFFICE INTERNET RECOVERED" in net_msg
     assert "15m" in net_msg
-
-
