@@ -131,6 +131,16 @@ class Settings(BaseSettings):
     wa_gateway_url: str = "http://localhost:3000"
     wa_device_id: str | None = None
     wa_target_jid: str | None = None
+    # GOWA gateway basic auth. The rollout document specifies WA_GOWA_AUTH_*;
+    # the wa_auth_* aliases keep the lowercase dotenv names working.
+    wa_auth_username: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("WA_GOWA_AUTH_USERNAME", "wa_auth_username"),
+    )
+    wa_auth_password: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("WA_GOWA_AUTH_PASSWORD", "wa_auth_password"),
+    )
     wa_fail_threshold: int = 2
 
     # TelkomCare Netcare scraper

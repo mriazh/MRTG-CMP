@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 from unittest.mock import MagicMock, patch
 
+from mrtg_cmp.config import Settings
 from mrtg_cmp.notifier import (
     SCENARIO_DEBIAN_NET_DOWN,
     SCENARIO_MIKROTIK_OFFLINE,
@@ -177,6 +179,8 @@ def test_send_whatsapp_message_success_mocked() -> None:
         patch("mrtg_cmp.config.settings.wa_alert_enabled", True),
         patch("mrtg_cmp.config.settings.wa_gateway_url", "http://localhost:3000"),
         patch("mrtg_cmp.config.settings.wa_target_jid", "123@g.us"),
+        patch("mrtg_cmp.config.settings.wa_auth_username", "wa_user"),
+        patch("mrtg_cmp.config.settings.wa_auth_password", "wa_pass"),
         patch("httpx.Client.post", return_value=mock_resp),
     ):
         result = send_whatsapp_message("Test Alert Message")
@@ -243,3 +247,98 @@ def test_format_power_and_network_restored_notices() -> None:
     assert "15m" in net_msg
 
 
+def _enabled_settings(
+    username: str | None,
+    password: str | None,
+) -> Settings:
+    """Build enabled Settings with explicit GOWA credentials."""
+    return Settings(
+        wa_alert_enabled=True,
+        wa_gateway_url="http://localhost:3000",
+        wa_target_jid="123@g.us",
+        wa_auth_username=username,
+        wa_auth_password=password,
+    )
+
+
+def _patch_http_client() -> tuple[MagicMock, list[dict[str, object]]]:
+    """Patch httpx.Client and record the outgoing request."""
+    requests_seen: list[dict[str, object]] = []
+    client_cls = MagicMock()
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client_cls.return_value = client
+    client.post.side_effect = lambda url, headers=None, json=None, auth=None: (
+        requests_seen.append(
+            {
+                "url": url,
+                "headers": headers,
+                "auth": auth,
+                "json": json,
+            }
+        )
+        or MagicMock(status_code=200)
+    )
+    return client_cls, requests_seen
+
+
+def _send_with_settings(
+    test_settings: Settings,
+    client_cls: MagicMock,
+) -> bool:
+    """Send a message with a fixed settings object."""
+    with (
+        patch("mrtg_cmp.notifier.settings", test_settings),
+        patch(
+            "mrtg_cmp.notifier.httpx.Client",
+            client_cls,
+        ),
+    ):
+        return send_whatsapp_message("Test Alert Message")
+
+
+def test_send_whatsapp_message_missing_credentials_sends_no_request() -> None:
+    """Enabled alerts with neither credential must not create an HTTP client."""
+    client_cls, requests_seen = _patch_http_client()
+    result = _send_with_settings(_enabled_settings(None, None), client_cls)
+
+    assert result is False
+    client_cls.assert_not_called()
+    assert requests_seen == []
+
+
+def test_send_whatsapp_message_partial_username_sends_no_request() -> None:
+    """Enabled alerts with only a username must not create an HTTP client."""
+    client_cls, requests_seen = _patch_http_client()
+    result = _send_with_settings(_enabled_settings("wa_user", None), client_cls)
+
+    assert result is False
+    client_cls.assert_not_called()
+    assert requests_seen == []
+
+
+def test_send_whatsapp_message_partial_password_sends_no_request() -> None:
+    """Enabled alerts with only a password must not create an HTTP client."""
+    client_cls, requests_seen = _patch_http_client()
+    result = _send_with_settings(_enabled_settings(None, "wa_pass"), client_cls)
+
+    assert result is False
+    client_cls.assert_not_called()
+    assert requests_seen == []
+
+
+def test_send_whatsapp_message_valid_credentials_sends_basic_auth() -> None:
+    """A complete credential pair still sends HTTP Basic auth."""
+    client_cls, requests_seen = _patch_http_client()
+    result = _send_with_settings(_enabled_settings("wa_user", "wa_pass"), client_cls)
+
+    assert result is True
+    assert len(requests_seen) == 1
+    assert requests_seen[0]["auth"]._auth_header == (
+        "Basic " + base64.b64encode(b"wa_user:wa_pass").decode()
+    )
+    assert requests_seen[0]["url"] == "http://localhost:3000/send/message"
+    assert requests_seen[0]["json"] == {
+        "phone": "123@g.us",
+        "message": "Test Alert Message",
+    }

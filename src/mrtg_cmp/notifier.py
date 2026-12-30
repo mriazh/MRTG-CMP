@@ -396,10 +396,19 @@ def send_whatsapp_message(
         logger.warning("WhatsApp alert skipped: gateway URL or target JID not set")
         return False
 
+    if not settings.wa_auth_username or not settings.wa_auth_password:
+        logger.error(
+            "WhatsApp alerts enabled but GOWA Basic Auth credentials are incomplete; "
+            "refusing to send"
+        )
+        return False
+
     endpoint = f"{url_base.rstrip('/')}/send/message"
     headers: dict[str, str] = {"Content-Type": "application/json"}
     if dev_id:
         headers["X-Device-Id"] = dev_id
+
+    basic_auth = httpx.BasicAuth(settings.wa_auth_username, settings.wa_auth_password)
 
     payload: dict[str, Any] = {
         "phone": target,
@@ -408,7 +417,7 @@ def send_whatsapp_message(
 
     try:
         with httpx.Client(timeout=timeout) as client:
-            resp = client.post(endpoint, headers=headers, json=payload)
+            resp = client.post(endpoint, headers=headers, json=payload, auth=basic_auth)
             if resp.status_code == 200:
                 logger.info("WhatsApp notification sent successfully to %s", target)
                 return True
